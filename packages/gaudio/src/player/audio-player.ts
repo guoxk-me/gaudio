@@ -1742,7 +1742,8 @@ export class AudioPlayer {
       if (this.hasPendingEngineDisposal) {
         try {
           this.hasPendingEngineDisposal = true
-          engineDisposal = this.engine.dispose().then(
+          // AI modified: tolerate legacy JavaScript engines that still dispose synchronously.
+          engineDisposal = Promise.resolve(this.engine.dispose()).then(
             () => {
               this.hasPendingEngineDisposal = false
             },
@@ -1797,7 +1798,8 @@ export class AudioPlayer {
     }
     try {
       this.hasPendingEngineDisposal = true
-      engineDisposal = this.engine.dispose().then(
+      // AI modified: keep the Promise contract without crashing older synchronous engine implementations.
+      engineDisposal = Promise.resolve(this.engine.dispose()).then(
         () => {
           this.hasPendingEngineDisposal = false
         },
