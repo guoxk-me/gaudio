@@ -110,6 +110,8 @@ Settings:
 | `setVolume(volume)` / `getVolume()` | `void` / `number` | Linear `0` to `1`; invalid values throw `RangeError`. |
 | `setMuted(value)` / `isMuted()` | `void` / `boolean` | Output mute state. |
 | `setLoop(value)` / `isLooping()` | `void` / `boolean` | Non-live repeat behavior. |
+| `setAutoAdvance(value)` / `getAutoAdvance()` | `void` / `boolean` | Toggles automatic playlist continuation after `ended` without reloading. |
+| `setRepeatMode(mode)` / `getRepeatMode()` | `void` / `AudioPlaylistRepeatMode` | Switches playlist repeat mode (`'off'`, `'one'`, `'all'`) at runtime. |
 | `setPlaybackRate(rate)` / `getPlaybackRate()` | `void` / `number` | Rate must be greater than `0`. |
 | `setPreservesPitch(value)` / `getPreservesPitch()` | `void` / `boolean` | Browser pitch-preservation setting. |
 
@@ -285,7 +287,7 @@ Shared adaptive exports from `gaudio`:
 
 | Type or value | Purpose |
 | --- | --- |
-| `AdaptivePlaybackPreset` | `FastStart`, `Balanced`, and `Stable` audio VOD profiles. |
+| `AdaptivePlaybackPreset` | String union `'fast-start' \| 'balanced' \| 'stable'`. Named constants are available on `AdaptivePlaybackPresets`. |
 | `AdaptiveContentType` | `'vod'`, `'long-form'`, or `'live'` content tuning for adaptive adapters. |
 | `AdaptiveAudioProtocol` | `'hls' \| 'dash'`. |
 | `AdaptivePlaybackImplementation` | `'native' \| 'hls.js' \| 'dash.js'`. |

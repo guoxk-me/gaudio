@@ -2,6 +2,9 @@ import type { GAudioErrorCode } from '../errors/errors'
 import type { AudioSource, AudioStreamHandle } from '../source/audio-source'
 import type { TimeRange } from './audio-engine-types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { GAudioError } from '../errors/errors'
+import { acquireAudioSource } from '../source/audio-source-lease'
+import { BlobAudioSource } from '../source/blob-audio-source'
 import { FakeAudioElement, FakeTimeRanges } from '../test-support/fake-media'
 import { MediaElementAudioEngine } from './media-element-audio-engine'
 
@@ -180,7 +183,11 @@ describe('mediaElementEngine', () => {
     const audioElement = new FakeAudioElement()
     const engine = new MediaElementAudioEngine(audioElement as unknown as HTMLAudioElement)
 
+    engine.setCrossOrigin('anonymous')
     const analyzer = engine.createAnalyzer({ fftSize: 1024 })
+    if (!analyzer) {
+      throw new Error('Expected native audio analysis')
+    }
     const audioContext = audioContexts[0]
     const sourceNode = audioContext.sourceNodes[0]
 
@@ -203,6 +210,7 @@ describe('mediaElementEngine', () => {
     vi.stubGlobal('AudioContext', TestAudioContext)
     const audioElement = new FakeAudioElement()
     const engine = new MediaElementAudioEngine(audioElement as unknown as HTMLAudioElement)
+    engine.setCrossOrigin('anonymous')
     engine.createAnalyzer()
     const audioContext = audioContexts[0]
 
@@ -212,6 +220,16 @@ describe('mediaElementEngine', () => {
     expect(audioContext.resumeCalls).toBe(1)
     expect(audioContext.closeCalls).toBe(1)
     expect(audioContext.sourceNodes[0].isDisconnected).toBe(true)
+  })
+
+  it('rewinds a requested seek before metadata has loaded', async () => {
+    const audioElement = new FakeAudioElement()
+    audioElement.readyState = 0
+    const engine = new MediaElementAudioEngine(audioElement as unknown as HTMLAudioElement)
+    await engine.seek(4)
+    engine.stop()
+    expect(engine.getCurrentTime()).toBe(0)
+    engine.dispose()
   })
 
   it('uses native fast seek when available', async () => {
@@ -253,6 +271,41 @@ describe('mediaElementEngine', () => {
     await engine.fastSeek(18)
 
     expect(audioElement.currentTime).toBe(18)
+  })
+
+  it.each(['dispose', 'unload'] as const)('rejects outstanding seeks on %s', async (action) => {
+    const audioElement = new FakeAudioElement()
+    const engine = new MediaElementAudioEngine(audioElement as unknown as HTMLAudioElement)
+    audioElement.seeking = true
+    const seek = engine.seek(12)
+    engine[action]()
+    await expect(seek).rejects.toMatchObject({ code: 'LOAD_ABORTED' })
+  })
+
+  it('settles load when an adapter fails synchronously during attachment', async () => {
+    class FailingEngine extends MediaElementAudioEngine {
+      protected override attachSourceUrl(): void {
+        this.rejectActiveLoad(new GAudioError('MANIFEST_ERROR', 'Manifest rejected'))
+      }
+    }
+    const engine = new FailingEngine(new FakeAudioElement() as unknown as HTMLAudioElement)
+    const source = new FakeAudioSource('/stream')
+    await expect(engine.load(source)).rejects.toMatchObject({ code: 'MANIFEST_ERROR' })
+    engine.dispose()
+    expect(source.closeCalls).toBe(1)
+  })
+
+  it.each([
+    ['AbortError', 'LOAD_ABORTED'],
+    ['NotAllowedError', 'PLAYBACK_BLOCKED'],
+    ['NotSupportedError', 'UNSUPPORTED_FORMAT'],
+    ['InvalidStateError', 'ENGINE_ERROR'],
+  ])('classifies a rejected play() with %s', async (name, code) => {
+    const audioElement = new FakeAudioElement()
+    const cause = new DOMException('Playback failed', name)
+    vi.spyOn(audioElement, 'play').mockRejectedValue(cause)
+    const engine = new MediaElementAudioEngine(audioElement as unknown as HTMLAudioElement)
+    await expect(engine.play()).rejects.toMatchObject({ code, cause })
   })
 
   it('emits typed snapshots for media lifecycle events', () => {
@@ -338,12 +391,61 @@ describe('mediaElementEngine', () => {
     audioElement.dispatchEvent(new Event('loadedmetadata'))
     await secondLoad
 
-    firstSource.continueOpening()
     await firstLoadExpectation
-
-    expect(firstSource.closeCalls).toBe(1)
+    expect(firstSource.closeCalls).toBe(0)
+    firstSource.continueOpening()
+    await vi.waitFor(() => expect(firstSource.closeCalls).toBe(1))
     expect(firstSource.releaseCalls).toBe(1)
     expect(firstSource.hasAllocatedResource).toBe(false)
+  })
+
+  it('settles a load on dispose while its custom source is still opening', async () => {
+    const engine = new MediaElementAudioEngine(new FakeAudioElement() as unknown as HTMLAudioElement)
+    const source = new DelayedResourceAudioSource('/slow')
+    const loading = engine.load(source)
+    engine.dispose()
+    await expect(loading).rejects.toMatchObject({ code: 'LOAD_ABORTED' })
+    expect(source.closeCalls).toBe(0)
+    source.continueOpening()
+    await vi.waitFor(() => expect(source.releaseCalls).toBe(1))
+  })
+
+  it('reopens a shared source once its previous asynchronous close settles', async () => {
+    const audioElement = new FakeAudioElement()
+    const engine = new MediaElementAudioEngine(audioElement as unknown as HTMLAudioElement)
+    const source = new FakeAudioSource('/same')
+    const open = vi.spyOn(source, 'open')
+    let failClosing!: (error: Error) => void
+    vi.spyOn(source, 'close').mockImplementationOnce(() => new Promise<void>((_resolve, reject) => {
+      failClosing = reject
+    }))
+    const first = engine.load(source)
+    await Promise.resolve()
+    audioElement.dispatchEvent(new Event('loadedmetadata'))
+    await first
+    engine.unload()
+    const second = engine.load(source)
+    expect(open).toHaveBeenCalledTimes(1)
+    failClosing(new Error('Close failed'))
+    await vi.waitFor(() => expect(audioElement.src).toBe('/same'))
+    audioElement.dispatchEvent(new Event('loadedmetadata'))
+    await second
+    expect(open).toHaveBeenCalledTimes(2)
+    engine.dispose()
+  })
+
+  it('retries a rejected open before the first consumer releases its lease', async () => {
+    const source = new FakeAudioSource('/retry')
+    const open = vi.spyOn(source, 'open').mockRejectedValueOnce(new Error('offline'))
+    const first = acquireAudioSource(source)
+    await expect(first.opening).rejects.toThrow('offline')
+    const second = acquireAudioSource(source)
+    first.release()
+    await expect(second.opening).resolves.toEqual({ url: '/retry' })
+    expect(open).toHaveBeenCalledTimes(2)
+    expect(source.closeCalls).toBe(1)
+    second.release()
+    expect(source.closeCalls).toBe(2)
   })
 
   it('closes the source immediately when opening fails', async () => {
@@ -374,5 +476,21 @@ describe('mediaElementEngine', () => {
     expect(source.closeCalls).toBe(1)
     expect(audioElement.src).toBe('')
     expect(playingEvents).toEqual([])
+  })
+
+  it('reuses an analyzed element for blob sources and tolerates malformed URLs', () => {
+    vi.stubGlobal('AudioContext', FakeAudioContext)
+    vi.stubGlobal('location', new URL('https://app.example/player'))
+    const audioElement = new FakeAudioElement()
+    const engine = new MediaElementAudioEngine(audioElement as unknown as HTMLAudioElement)
+
+    engine.setCrossOrigin('anonymous')
+    engine.createAnalyzer()
+    engine.setCrossOrigin(null)
+
+    expect(engine.needsFreshElement(new BlobAudioSource(new Blob(['audio'], { type: 'audio/wav' })))).toBe(false)
+    expect(engine.needsFreshElement(new FakeAudioSource('https://cdn.example/track.mp3'))).toBe(true)
+    expect(engine.needsFreshElement(new FakeAudioSource('http://[::1'))).toBe(false)
+    engine.dispose()
   })
 })

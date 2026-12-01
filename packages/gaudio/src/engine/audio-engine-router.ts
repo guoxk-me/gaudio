@@ -44,8 +44,13 @@ export class AudioEngineRouter implements AudioEngine {
   }
 
   private activeEngine?: AudioEngine
+  private crossOrigin?: 'anonymous' | 'use-credentials' | null
+  private hasAttachedSource = false
   private activeProtocol?: AudioProtocol
   private engineGeneration = 0
+  private loadRequestId = 0
+  private isDisposed = false
+  private capabilityProbe?: HTMLAudioElement
   private removeEngineListeners: Array<() => void> = []
 
   constructor(options: AudioEngineRouterOptions = {}) {
@@ -70,12 +75,52 @@ export class AudioEngineRouter implements AudioEngine {
   }
 
   async load(source: AudioSource): Promise<void> {
+    if (this.isDisposed) {
+      throw new GAudioError('SOURCE_UNAVAILABLE', 'Audio router has been disposed')
+    }
     const protocol = resolveAudioProtocol(source)
-    const engine = await this.engineForProtocol(protocol)
+    this.stopForwardingEngineEvents()
+    const loadRequestId = ++this.loadRequestId
+    let engine = this.activeEngine
+    const needsFreshMedia = engine instanceof MediaElementAudioEngine && engine.needsFreshElement(source)
+    if (!engine || this.activeProtocol !== protocol || needsFreshMedia) {
+      let candidate: AudioEngine | undefined
+      try {
+        candidate = protocol === 'media' ? this.mediaEngineFactory() : await this.createAdaptiveEngine(protocol)
+        this.assertCurrentLoad(loadRequestId)
+        // AI modified: stage all settings before an engine can become reusable or replace the old source.
+        if (this.crossOrigin !== undefined) {
+          candidate.setCrossOrigin?.(this.crossOrigin)
+        }
+        this.applySettings(candidate)
+        this.assertCurrentLoad(loadRequestId)
+      }
+      catch (cause) {
+        if (candidate && candidate !== this.activeEngine) {
+          candidate.dispose()
+        }
+        // AI modified: restore a still-attached source only if this replacement still owns the request.
+        if (loadRequestId === this.loadRequestId && this.activeEngine && this.hasAttachedSource) {
+          this.bindActiveEngineEvents(this.activeEngine, this.engineGeneration)
+        }
+        throw cause
+      }
+      if (candidate !== this.activeEngine) {
+        this.activeEngine?.dispose()
+      }
+      engine = candidate
+      this.activeEngine = engine
+      this.activeProtocol = protocol
+    }
+    this.bindActiveEngineEvents(engine, this.engineGeneration)
+    this.hasAttachedSource = true
     await engine.load(source)
   }
 
   unload(): void {
+    this.hasAttachedSource = false
+    this.stopForwardingEngineEvents()
+    this.loadRequestId += 1
     this.activeEngine?.unload()
   }
 
@@ -97,6 +142,11 @@ export class AudioEngineRouter implements AudioEngine {
 
   async fastSeek(seconds: number): Promise<void> {
     await this.requireActiveEngine().fastSeek(seconds)
+  }
+
+  setCrossOrigin(mode: 'anonymous' | 'use-credentials' | null): void {
+    this.crossOrigin = mode
+    this.activeEngine?.setCrossOrigin?.(mode)
   }
 
   setPreload(preload: PreloadMode): void {
@@ -145,8 +195,9 @@ export class AudioEngineRouter implements AudioEngine {
   }
 
   setPlaybackRate(rate: number): void {
-    this.settings.playbackRate = rate
+    // AI modified: a rate rejected by this engine must not reach the next source.
     this.activeEngine?.setPlaybackRate(rate)
+    this.settings.playbackRate = rate
   }
 
   getPlaybackRate(): number {
@@ -195,19 +246,22 @@ export class AudioEngineRouter implements AudioEngine {
   }
 
   canPlayType(mimeType: string): AudioFormatSupport {
-    const activeSupport = this.activeEngine?.canPlayType(mimeType) ?? ''
-    if (activeSupport) {
-      return activeSupport
-    }
-
-    const protocol = audioProtocolForMimeType(mimeType)
-    if (!protocol || protocol === 'media') {
+    if (this.isDisposed) {
       return ''
     }
-
-    // AI modified: adapter-capable manifest MIME types should report support before the first source is loaded.
-    const adapter = this.adapters.get(protocol)
-    return adapter?.isSupported() ? 'probably' : ''
+    // AI modified: manifest capability must agree with the route that load() would choose.
+    const protocol = audioProtocolForMimeType(mimeType)
+    if (protocol === 'dash' || protocol === 'hls') {
+      return this.adapters.get(protocol)?.isSupported() ? 'probably' : ''
+    }
+    if (this.activeEngine) {
+      return this.activeEngine.canPlayType(mimeType)
+    }
+    if (typeof Audio === 'undefined') {
+      return ''
+    }
+    this.capabilityProbe ??= new Audio()
+    return this.capabilityProbe.canPlayType(mimeType)
   }
 
   createAnalyzer(options: AudioAnalyzerOptions = {}): AudioAnalyzer | undefined {
@@ -242,51 +296,38 @@ export class AudioEngineRouter implements AudioEngine {
   }
 
   dispose(): void {
-    this.engineGeneration += 1
-    this.removeActiveEngineListeners()
+    if (this.isDisposed) {
+      return
+    }
+    this.isDisposed = true
+    this.loadRequestId += 1
+    this.capabilityProbe = undefined
+    this.stopForwardingEngineEvents()
     this.activeEngine?.dispose()
     this.activeEngine = undefined
     this.activeProtocol = undefined
     for (const adapter of this.adapters.values()) {
       adapterOwners.delete(adapter)
     }
+    this.adapters.clear()
     this.events.clear()
   }
 
-  private async engineForProtocol(protocol: AudioProtocol): Promise<AudioEngine> {
-    if (this.activeEngine && this.activeProtocol === protocol) {
-      return this.activeEngine
+  private async createAdaptiveEngine(protocol: AdaptiveAudioProtocol): Promise<AudioEngine> {
+    const adapter = this.adapters.get(protocol)
+    if (!adapter) {
+      throw new GAudioError('ADAPTER_UNAVAILABLE', `No ${protocol.toUpperCase()} adapter is registered`)
     }
-
-    let engine: AudioEngine
-    if (protocol === 'media') {
-      engine = this.mediaEngineFactory()
+    if (!adapter.isSupported()) {
+      throw new GAudioError('PROTOCOL_UNSUPPORTED', `${protocol.toUpperCase()} playback is not supported in this browser`)
     }
-    else {
-      const adapter = this.adapters.get(protocol)
-      if (!adapter) {
-        throw new GAudioError('ADAPTER_UNAVAILABLE', `No ${protocol.toUpperCase()} adapter is registered`)
-      }
-      if (!adapter.isSupported()) {
-        throw new GAudioError('PROTOCOL_UNSUPPORTED', `${protocol.toUpperCase()} playback is not supported in this browser`)
-      }
-      // AI modified: DASH loads dash.js lazily so importing gaudio/dash is SSR-safe.
-      engine = await adapter.createEngine()
-    }
-
-    this.replaceActiveEngine(engine, protocol)
-    return engine
+    return adapter.createEngine()
   }
 
-  private replaceActiveEngine(engine: AudioEngine, protocol: AudioProtocol): void {
-    // AI modified: advance the generation before disposal so late vendor events cannot reach the player.
-    this.engineGeneration += 1
-    this.removeActiveEngineListeners()
-    this.activeEngine?.dispose()
-    this.activeEngine = engine
-    this.activeProtocol = protocol
-    this.applySettings(engine)
-    this.bindActiveEngineEvents(engine, this.engineGeneration)
+  private assertCurrentLoad(loadRequestId: number): void {
+    if (loadRequestId !== this.loadRequestId) {
+      throw new GAudioError('LOAD_ABORTED', 'Audio engine creation was superseded')
+    }
   }
 
   private applySettings(engine: AudioEngine): void {
@@ -314,7 +355,9 @@ export class AudioEngineRouter implements AudioEngine {
     }
   }
 
-  private removeActiveEngineListeners(): void {
+  private stopForwardingEngineEvents(): void {
+    // AI modified: silence the old source before unloading it or awaiting the next adapter.
+    this.engineGeneration += 1
     for (const removeListener of this.removeEngineListeners) {
       removeListener()
     }

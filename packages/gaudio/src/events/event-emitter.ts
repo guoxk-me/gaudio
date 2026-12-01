@@ -29,8 +29,13 @@ export class EventEmitter<Events extends object> {
    * @returns A function that removes this listener before it runs.
    */
   once<EventName extends keyof Events>(eventName: EventName, handler: EventHandler<Events[EventName]>): () => void {
+    let hasFired = false
     const removeListener = this.on(eventName, (payload) => {
-      // AI modified: remove before invoking so re-entrant emits cannot call once listeners twice.
+      // A nested emit can consume this handler while an outer emit still holds its snapshot.
+      if (hasFired) {
+        return
+      }
+      hasFired = true
       removeListener()
       handler(payload)
     })
@@ -74,7 +79,8 @@ export class EventEmitter<Events extends object> {
    * @param eventName Optional event name. When omitted, every listener is removed.
    */
   clear<EventName extends keyof Events>(eventName?: EventName): void {
-    if (eventName) {
+    // AI modified: zero and the empty string are valid event names.
+    if (eventName !== undefined) {
       this.handlers.delete(eventName)
       return
     }

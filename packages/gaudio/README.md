@@ -17,11 +17,20 @@ pnpm add gaudio hls.js
 pnpm add gaudio dashjs
 ```
 
+## Migrating playback configuration
+
+- Pass a preset string such as `'balanced'`, or import `AdaptivePlaybackPresets.Balanced` via the named `AdaptivePlaybackPresets` object. The singular `AdaptivePlaybackPreset` is a string union type.
+- Set `crossOrigin: 'anonymous'` for cross-origin Web Audio analysis, or `'use-credentials'` when the media element needs authenticated CORS. Omitting the option preserves the element's setting. For native media with ordinary requests, GAudio samples a captured stream when the browser supports it, so a redirect to a non-CORS CDN can still play through the element. `getAnalyzer()` can return `undefined` when capture is unavailable or blocked. Set an explicit CORS mode for reliable native analysis, including same-origin tracks. Custom analyzer factories do not change the request mode.
+- Pass `{ autoAdvance: false }` as the second argument to `setPlaylist()` to stop after a track, or select `repeatMode: 'one' | 'all' | 'off'` for automatic playback.
+- Reuse a byte buffer with `analyzer.getFrequencyData({ target })` or `getWaveformData({ target })`. Convert a frequency bin to Hz using `index * analyzer.binWidthHz`.
+- For same-page retries of a failed vendor module, either adapter accepts `loadRuntime(attempt)`. Supply the module namespace from the deployment's loader. Each retry can use an authorized alternate specifier without rewriting signed URLs.
+- After `dispose()`, player commands reject or throw `SOURCE_UNAVAILABLE`. Calling `dispose()` again is safe.
+
 ## Entry points
 
 | Import | Contents |
 | --- | --- |
-| `gaudio` | `AudioPlayer`, `HttpAudioSource`, `BlobAudioSource`, `AudioAnalyzer`, `EventEmitter`, core types, adaptive event types, `AdaptiveContentType`, `AdaptivePlaybackPreset` |
+| `gaudio` | `AudioPlayer`, `HttpAudioSource`, `BlobAudioSource`, `AudioAnalyzer`, `EventEmitter`, `AdaptivePlaybackPresets`, core types, adaptive event types, `AdaptiveContentType`, `AdaptivePlaybackPreset` |
 | `gaudio/hls` | `createHlsAdapter`, HLS adapter types, `HlsConfig` |
 | `gaudio/dash` | `createDashAdapter`, DASH adapter types, dash.js type re-exports |
 
@@ -35,11 +44,11 @@ GAudio combines a small high-level player with lower-level escape hatches for au
 | --- | --- |
 | Native browser playback | `AudioPlayer`, `MediaElementAudioEngine`, `canPlayType()`, `getBufferedRanges()`, `getSeekableRanges()`, `getPlayedRanges()` |
 | Product playback controls | `load()`, `play()`, `pause()`, `stop()`, `seek()`, `fastSeek()`, volume, mute, loop, autoplay, preload, playback-rate, and pitch-preservation APIs |
-| Queue and catalog flows | `setPlaylist()`, `next()`, `previous()`, `fallbackSources`, `metadata`, `audioTracks`, and `selectAudioTrack()` |
+| Queue and catalog flows | `setPlaylist()`, `next()`, `previous()`, `setAutoAdvance()`, `setRepeatMode()`, `fallbackSources`, `metadata`, `audioTracks`, and `selectAudioTrack()` |
 | Source ownership | URL strings, `AudioSourceDescription`, `HttpAudioSource`, `BlobAudioSource`, and custom lazy `AudioSource` objects with `open()` and `close()` |
 | System media controls | `mediaSession`, `setMediaSessionMetadata()`, browser action handlers, headset controls, keyboard media keys, and lock-screen metadata where supported |
 | Visualization and metering | `analyzer: true`, `getAnalyzer()`, `AudioAnalyzer`, frequency data, waveform data, and custom analyzer factories |
-| Adaptive audio streaming | `createHlsAdapter()`, `createDashAdapter()`, `AdaptivePlaybackPreset`, `contentType`, manifest events, segment events, variant events, and `setAdaptiveQuality()` |
+| Adaptive audio streaming | `createHlsAdapter()`, `createDashAdapter()`, `AdaptivePlaybackPresets`, `AdaptivePlaybackPreset`, `contentType`, manifest events, segment events, variant events, and `setAdaptiveQuality()` |
 | Observability and cleanup | Typed `AudioPlayerEvents`, `once()`, `removeAllListeners()`, `GAudioError` codes, active source inspection, active protocol inspection, and `dispose()` |
 
 Core-only applications can stay on the root `gaudio` import. Adaptive applications opt into `gaudio/hls` or `gaudio/dash` so vendor code and configuration stay out of native-media bundles.
@@ -205,19 +214,19 @@ player.setSource(fileSource)
 ## Adaptive playback
 
 ```ts
-import { AdaptivePlaybackPreset, AudioPlayer } from 'gaudio'
+import { AdaptivePlaybackPresets, AudioPlayer } from 'gaudio'
 import { createDashAdapter } from 'gaudio/dash'
 import { createHlsAdapter } from 'gaudio/hls'
 
 const hlsAdapter = createHlsAdapter({
   playbackStrategy: 'native-first',
   contentType: 'vod',
-  preset: AdaptivePlaybackPreset.Balanced,
+  preset: AdaptivePlaybackPresets.Balanced,
 })
 
 const dashAdapter = createDashAdapter({
   contentType: 'vod',
-  preset: AdaptivePlaybackPreset.Balanced,
+  preset: AdaptivePlaybackPresets.Balanced,
 })
 
 const player = new AudioPlayer({
@@ -227,7 +236,7 @@ const player = new AudioPlayer({
 
 `Balanced` is used when `preset` is omitted. Choose `FastStart` for smaller startup buffers or `Stable` for weak and variable networks. Use `contentType: 'long-form'` for audiobooks and multi-hour programs, or `contentType: 'live'` for HLS/DASH live streams with latency and reconnect tuning. Explicit vendor configuration overrides the selected preset and content type.
 
-GAudio reports adaptive quality through `manifestloaded` and `variantchange`. Use the player-level API for protocol-neutral quality controls:
+GAudio emits `manifestloaded` for the initial list, `variantschange` for a subsequent change in available qualities, and `variantchange` for the rendered quality. Use the player-level API for protocol-neutral quality controls:
 
 ```ts
 const variants = player.getAdaptiveVariants()

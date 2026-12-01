@@ -4,10 +4,11 @@ import type Hls from 'hls.js'
 import type { HlsConfig, LoaderConfig, RetryConfig } from 'hls.js'
 import type { AudioEngine } from '../../engine/audio-engine'
 import type { AudioEngineAdapter } from '../../engine/audio-engine-adapter'
-import type { AdaptiveContentType } from '../adaptive-audio-types'
+import type { AdaptiveContentType, AdaptivePlaybackPreset } from '../adaptive-audio-types'
 import type { HlsEngineRuntime, HlsPlaybackImplementation } from './hls-audio-engine'
 import { GAudioError } from '../../errors/errors'
-import { AdaptivePlaybackPreset } from '../adaptive-audio-types'
+import { hlsMimeTypes } from '../../source/audio-protocol'
+import { AdaptivePlaybackPresets } from '../adaptive-audio-types'
 import { settingsWithChanges } from '../settings-with-changes'
 import { HlsAudioEngine } from './hls-audio-engine'
 import { hlsConfigForPlayback } from './hls-playback-config'
@@ -56,6 +57,8 @@ export interface HlsConfigUpdateOptions {
 
 /** Configures an adapter created by {@link createHlsAdapter}. */
 export interface HlsAdapterOptions {
+  /** Optional runtime module loader. Attempt numbers start at zero and increase after failures. */
+  loadRuntime?: (attempt: number) => Promise<typeof import('hls.js')>
   /**
    * Content shape used to tune buffering, live latency, and retry behavior.
    *
@@ -65,7 +68,7 @@ export interface HlsAdapterOptions {
   /**
    * Audio configuration profile applied before content type tuning and explicit `config` overrides.
    *
-   * @defaultValue {@link AdaptivePlaybackPreset.Balanced}
+   * @defaultValue {@link AdaptivePlaybackPresets.Balanced}
    */
   preset?: AdaptivePlaybackPreset
   /**
@@ -103,7 +106,7 @@ export interface HlsAdapterRuntime extends HlsEngineRuntime {
 }
 
 interface HlsAdapterDependencies {
-  audioElementFactory: () => HTMLAudioElement
+  audioElementFactory: () => HTMLAudioElement | undefined
   loadHlsRuntime: () => Promise<HlsAdapterRuntime>
   hasHlsRuntimeSupport: () => boolean
 }
@@ -117,13 +120,14 @@ export class HlsAudioAdapterImpl implements HlsAudioAdapter {
   private readonly dependencies: HlsAdapterDependencies
   private config: Partial<HlsConfig>
   private activeEngine?: HlsAudioEngine
+  private creationId = 0
 
   constructor(options: HlsAdapterOptions = {}, dependencies: HlsAdapterDependencies) {
     this.playbackStrategy = options.playbackStrategy ?? 'native-first'
     // AI modified: request policy overrides merge deeply without altering vendor callbacks or classes.
     this.config = settingsWithChanges(
       hlsConfigForPlayback(
-        options.preset ?? AdaptivePlaybackPreset.Balanced,
+        options.preset ?? AdaptivePlaybackPresets.Balanced,
         options.contentType ?? 'vod',
       ),
       options.config ?? {},
@@ -132,40 +136,56 @@ export class HlsAudioAdapterImpl implements HlsAudioAdapter {
   }
 
   isSupported(): boolean {
-    return this.selectImplementation(false) !== undefined
+    const audioElement = this.dependencies.audioElementFactory()
+    return audioElement !== undefined && this.selectImplementation(audioElement) !== undefined
   }
 
   async createEngine(): Promise<AudioEngine> {
-    const implementation = this.selectImplementation(true)
-    if (!implementation) {
-      throw new GAudioError('PROTOCOL_UNSUPPORTED', 'HLS playback is not supported in this browser')
+    const creationId = ++this.creationId
+    const audioElement = this.dependencies.audioElementFactory()
+    const implementation = audioElement && this.selectImplementation(audioElement)
+    if (!audioElement || !implementation) {
+      throw new GAudioError('PROTOCOL_UNSUPPORTED', `HLS strategy ${this.playbackStrategy} is not supported in this browser`)
     }
 
     if (implementation === 'native') {
-      return this.createAudioEngine('native')
+      return this.createAudioEngine(audioElement, 'native')
     }
 
-    // AI modified: load hls.js only after HLS playback chooses the vendor runtime.
-    const hlsRuntime = await this.dependencies.loadHlsRuntime()
-    if (hlsRuntime.isSupported()) {
-      return this.createAudioEngine('hls.js', hlsRuntime)
+    // AI modified: hls-first can still play natively after a chunk failure; stale requests must never take over.
+    let hlsRuntime: HlsAdapterRuntime | undefined
+    let runtimeLoadError: unknown
+    try {
+      hlsRuntime = await this.dependencies.loadHlsRuntime()
+    }
+    catch (cause) {
+      runtimeLoadError = cause
+    }
+    if (creationId !== this.creationId) {
+      throw new GAudioError('LOAD_ABORTED', 'HLS engine creation was superseded')
+    }
+    if (hlsRuntime?.isSupported()) {
+      return this.createAudioEngine(audioElement, 'hls.js', hlsRuntime)
     }
 
-    if (this.playbackStrategy === 'hls-first' && this.supportsNativeHls()) {
-      return this.createAudioEngine('native')
+    if (this.playbackStrategy === 'hls-first' && this.supportsNativeHls(audioElement)) {
+      return this.createAudioEngine(audioElement, 'native')
+    }
+    if (!hlsRuntime) {
+      throw runtimeLoadError
     }
 
     throw new GAudioError('PROTOCOL_UNSUPPORTED', `HLS strategy ${this.playbackStrategy} is not supported in this browser`)
   }
 
   private createAudioEngine(
+    audioElement: HTMLAudioElement,
     implementation: HlsPlaybackImplementation,
     hlsRuntime?: HlsEngineRuntime,
   ): AudioEngine {
-    const audioElement = this.dependencies.audioElementFactory()
     const engine = new HlsAudioEngine({
       implementation,
-      config: settingsWithChanges<Partial<HlsConfig>>({}, this.config),
+      getConfig: () => this.getConfig(),
       audioElement,
       hlsRuntime,
       onHlsInstanceChange: (instance) => {
@@ -198,14 +218,14 @@ export class HlsAudioAdapterImpl implements HlsAudioAdapter {
     }
 
     // AI modified: reload is explicit because many hls.js constructor options cannot change in place.
-    await this.activeEngine.reload(settingsWithChanges<Partial<HlsConfig>>({}, this.config), {
+    await this.activeEngine.reload({
       restorePosition: options.restorePosition ?? true,
       resumePlayback: options.resumePlayback,
     })
   }
 
-  private selectImplementation(shouldThrow: boolean): 'native' | 'hls.js' | undefined {
-    const nativeSupported = this.supportsNativeHls()
+  private selectImplementation(audioElement: HTMLAudioElement): HlsPlaybackImplementation | undefined {
+    const nativeSupported = this.supportsNativeHls(audioElement)
     const hlsSupported = this.dependencies.hasHlsRuntimeSupport()
 
     switch (this.playbackStrategy) {
@@ -214,26 +234,14 @@ export class HlsAudioAdapterImpl implements HlsAudioAdapter {
       case 'hls-first':
         return hlsSupported ? 'hls.js' : nativeSupported ? 'native' : undefined
       case 'native-only':
-        if (nativeSupported) {
-          return 'native'
-        }
-        break
+        return nativeSupported ? 'native' : undefined
       case 'hls-only':
-        if (hlsSupported) {
-          return 'hls.js'
-        }
-        break
+        return hlsSupported ? 'hls.js' : undefined
     }
-
-    if (shouldThrow) {
-      throw new GAudioError('PROTOCOL_UNSUPPORTED', `HLS strategy ${this.playbackStrategy} is not supported in this browser`)
-    }
-    return undefined
   }
 
-  private supportsNativeHls(): boolean {
-    const audioElement = this.dependencies.audioElementFactory()
-    return audioElement.canPlayType('application/vnd.apple.mpegurl') !== ''
-      || audioElement.canPlayType('application/x-mpegurl') !== ''
+  private supportsNativeHls(audioElement: HTMLAudioElement): boolean {
+    // AI modified: use the same playlist MIME types for native support checks and protocol routing.
+    return [...hlsMimeTypes].some(mimeType => audioElement.canPlayType(mimeType) !== '')
   }
 }

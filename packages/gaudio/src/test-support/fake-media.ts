@@ -40,6 +40,8 @@ export class FakeAudioElement extends EventTarget {
   preservesPitch = true
   playbackRate = 1
   currentTime = 0
+  readyState = 0
+  crossOrigin: string | null = null
   duration = 120
   paused = true
   ended = false
@@ -58,11 +60,15 @@ export class FakeAudioElement extends EventTarget {
 
   constructor(options: FakeAudioElementOptions = {}) {
     super()
+    this.addEventListener('loadedmetadata', () => {
+      this.readyState = 1
+    })
     this.nativeHlsSupport = options.nativeHlsSupport ?? ''
     this.playableMimeTypes = options.playableMimeTypes ?? { 'audio/mpeg': 'probably' }
   }
 
   load(): void {
+    this.readyState = 0
     this.loadCalls += 1
   }
 

@@ -9,25 +9,7 @@ permissions:
 
 jobs:
   node-compatibility:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      # AI modified: keep pnpm version sourced only from packageManager.
-      - uses: pnpm/action-setup@v6
-        with:
-          run_install: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 18
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      # AI modified: verify the package still works on the declared minimum Node runtime before publishing.
-      - run: pnpm --filter gaudio run typecheck
-      - run: pnpm --filter gaudio run test
-      - run: pnpm --filter gaudio run build
-      - run: pnpm --filter gaudio run pack:dry-run
+    uses: ./.github/workflows/node-compatibility.yml
 
   publish:
     runs-on: ubuntu-latest
@@ -53,8 +35,14 @@ jobs:
       - run: pnpm run build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm run e2e
-      # AI modified: inspect the exact npm package contents before publishing.
-      - run: pnpm --filter gaudio run pack:dry-run
+      # AI modified: provenance must identify the repository that actually runs this release.
+      - name: Verify packed repository metadata
+        working-directory: packages/gaudio
+        run: |
+          archive=$(npm pack --silent --pack-destination "$RUNNER_TEMP")
+          tar -xOzf "$RUNNER_TEMP/$archive" package/package.json | jq -e --arg repo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" '
+            .repository.url == ("git+" + $repo + ".git") and
+            .homepage == ($repo + "#readme") and .bugs.url == ($repo + "/issues")'
       - run: pnpm --filter gaudio publish --access public --provenance --no-git-checks
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -50,7 +50,7 @@ GAudio 面向应用里的音频产品能力，而不只是给 `<audio>` 套一�
 大多数应用从 `AudioPlayer` 开始。应用持有鉴权或清理逻辑时使用 source；产品持有曲目顺序时使用 playlist；需要浏览器或系统媒体控制时打开 Media Session；source 是 HLS 或 DASH 时再接入 adapter。
 
 ```ts
-import { AdaptivePlaybackPreset, AudioPlayer, BlobAudioSource } from 'gaudio'
+import { AdaptivePlaybackPresets, AudioPlayer, BlobAudioSource } from 'gaudio'
 import { createHlsAdapter } from 'gaudio/hls'
 
 const player = new AudioPlayer({
@@ -61,7 +61,7 @@ const player = new AudioPlayer({
   adapters: [
     createHlsAdapter({
       contentType: 'long-form',
-      preset: AdaptivePlaybackPreset.Stable,
+      preset: AdaptivePlaybackPresets.Stable,
     }),
   ],
 })

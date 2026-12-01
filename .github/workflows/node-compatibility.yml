@@ -1,0 +1,48 @@
+name: Check packed library on Node 18
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter gaudio run build
+      - working-directory: packages/gaudio
+        run: npm pack --pack-destination "$RUNNER_TEMP"
+      # AI modified: run the shipped entry points on the minimum runtime after packing with the build toolchain.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 18
+      - name: Smoke test isolated ESM and CommonJS consumers
+        run: |
+          cd "$RUNNER_TEMP"
+          mkdir gaudio-consumer
+          cd gaudio-consumer
+          npm install --prefix . --offline --no-audit --no-fund --ignore-scripts ../gaudio-*.tgz
+          cat > smoke.mjs <<'JS'
+          import assert from 'node:assert/strict'
+          import { createRequire } from 'node:module'
+          const require = createRequire(import.meta.url)
+          for (const load of [specifier => import(specifier), require]) {
+            const { AudioPlayer } = await load('gaudio')
+            const { createHlsAdapter } = await load('gaudio/hls')
+            const { createDashAdapter } = await load('gaudio/dash')
+            const player = new AudioPlayer({ adapters: [createHlsAdapter(), createDashAdapter()] })
+            assert.equal(player.getState(), 'idle')
+            // SSR consumers can query protocol support before a browser media element exists.
+            assert.equal(player.canPlayType('application/vnd.apple.mpegurl'), '')
+            player.dispose()
+          }
+          JS
+          node smoke.mjs

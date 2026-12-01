@@ -26,7 +26,8 @@ const props = defineProps<{
 
 const {
   activeSampleLabel,
-  activeSamplePath,
+  activeSourceUrl,
+  isCatalogSource,
   adaptiveQualityChoices,
   adaptiveQualitySelection,
   adaptiveVariants,
@@ -131,8 +132,8 @@ function updatePreservePitch(checked: boolean | 'indeterminate'): void {
       <TabsContent value="source" role="region" aria-label="Source" class="gaudio-studio__panel gaudio-studio__source-panel mt-0">
         <div class="gaudio-studio__source-summary">
           <div class="min-w-0">
-            <strong class="block truncate text-sm" style="color: var(--gaudio-studio-text)">{{ activeSampleLabel }}</strong>
-            <code class="block truncate text-[11px]" style="color: var(--gaudio-studio-text-muted)">{{ activeSamplePath }}</code>
+            <strong class="block truncate text-sm" style="color: var(--gaudio-studio-text)">{{ isCatalogSource ? activeSampleLabel : text.controls.sourceUrl }}</strong>
+            <code class="block truncate text-[11px]" style="color: var(--gaudio-studio-text-muted)">{{ activeSourceUrl }}</code>
           </div>
         </div>
 
@@ -143,9 +144,9 @@ function updatePreservePitch(checked: boolean | 'indeterminate'): void {
           </div>
 
           <div class="gaudio-studio__field">
-            <Label style="color: var(--gaudio-studio-text)">{{ text.controls.protocol }}</Label>
+            <Label for="source-protocol" style="color: var(--gaudio-studio-text)">{{ text.controls.protocol }}</Label>
             <Select v-model="protocolOverride">
-              <SelectTrigger class="w-full">
+              <SelectTrigger id="source-protocol" class="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -159,9 +160,9 @@ function updatePreservePitch(checked: boolean | 'indeterminate'): void {
           </div>
 
           <div class="gaudio-studio__field">
-            <Label style="color: var(--gaudio-studio-text)">{{ text.controls.sourceMode }}</Label>
+            <Label for="source-mode" style="color: var(--gaudio-studio-text)">{{ text.controls.sourceMode }}</Label>
             <Select v-model="sourceMode">
-              <SelectTrigger class="w-full">
+              <SelectTrigger id="source-mode" class="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

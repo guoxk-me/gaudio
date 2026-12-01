@@ -100,6 +100,7 @@ Adaptive events use protocol-neutral payloads for HLS and DASH.
 | --- | --- | --- |
 | `adaptivechange` | `AdaptivePlaybackInfo` | A source activates HLS or DASH and selects `native`, `hls.js`, or `dash.js`. |
 | `manifestloaded` | `AdaptiveManifestUpdate` | A vendor manifest loads and exposes variants. |
+| `variantschange` | `readonly AdaptiveVariant[]` | Available variants changed after the manifest loaded. |
 | `variantchange` | `AdaptiveVariantUpdate` | Initial or automatic ABR selection changes variant. |
 | `segmentloadstart` | `AdaptiveSegmentUpdate` | A media segment request starts, when the vendor exposes it. |
 | `segmentloaded` | `AdaptiveSegmentUpdate` | A media segment request completes, when the vendor exposes it. |

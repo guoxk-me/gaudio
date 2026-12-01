@@ -1,10 +1,11 @@
-export { AdaptivePlaybackPreset } from './adapters/adaptive-audio-types'
+export { AdaptivePlaybackPresets } from './adapters/adaptive-audio-types'
 export type {
   AdaptiveAudioProtocol,
   AdaptiveContentType,
   AdaptiveManifestUpdate,
   AdaptivePlaybackImplementation,
   AdaptivePlaybackInfo,
+  AdaptivePlaybackPreset,
   AdaptiveQualitySelection,
   AdaptiveSegmentUpdate,
   AdaptiveStreamError,
@@ -45,6 +46,7 @@ export type {
 export type {
   AudioPlaylistNavigationOptions,
   AudioPlaylistOptions,
+  AudioPlaylistRepeatMode,
   AudioPlaylistTrack,
   AudioTrack,
   AudioTrackSelectionOptions,

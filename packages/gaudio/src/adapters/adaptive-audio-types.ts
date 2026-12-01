@@ -11,11 +11,14 @@ export type AdaptiveContentType = 'vod' | 'long-form' | 'live'
 
 // AI modified: shared presets keep HLS and DASH playback profiles aligned.
 /** Selects a vendor-specific adaptive audio configuration profile. */
-export enum AdaptivePlaybackPreset {
-  FastStart = 'fast-start',
-  Balanced = 'balanced',
-  Stable = 'stable',
-}
+export const AdaptivePlaybackPresets = {
+  FastStart: 'fast-start',
+  Balanced: 'balanced',
+  Stable: 'stable',
+} as const
+
+/** Preset name accepted by both adaptive adapters. */
+export type AdaptivePlaybackPreset = typeof AdaptivePlaybackPresets[keyof typeof AdaptivePlaybackPresets]
 
 /** Identifies the adaptive protocol and implementation serving the active source. */
 export interface AdaptivePlaybackInfo {

@@ -50,7 +50,7 @@ GAudio is meant for application audio, not just a thin wrapper around `<audio>`.
 Start with `AudioPlayer` for most applications. Reach for sources when the application owns authentication or cleanup, playlists when the product owns track order, Media Session when browser or OS controls matter, and adapters when the source is HLS or DASH.
 
 ```ts
-import { AdaptivePlaybackPreset, AudioPlayer, BlobAudioSource } from 'gaudio'
+import { AdaptivePlaybackPresets, AudioPlayer, BlobAudioSource } from 'gaudio'
 import { createHlsAdapter } from 'gaudio/hls'
 
 const player = new AudioPlayer({
@@ -61,7 +61,7 @@ const player = new AudioPlayer({
   adapters: [
     createHlsAdapter({
       contentType: 'long-form',
-      preset: AdaptivePlaybackPreset.Stable,
+      preset: AdaptivePlaybackPresets.Stable,
     }),
   ],
 })

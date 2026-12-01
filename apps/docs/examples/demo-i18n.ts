@@ -44,6 +44,8 @@ export const demoText = {
       kicker: 'Try the library',
       openFullDemo: 'Open interactive demo',
       loading: 'Loading sample…',
+      unavailable: 'Sample unavailable',
+      retry: 'Retry',
     },
     catalog: {
       ariaLabel: 'Sample track catalog',
@@ -154,8 +156,8 @@ export const demoText = {
         ['AudioPlayer', 'Constructor options, load/play/pause/stop, seek/fastSeek, volume, rate, mute, loop, autoplay, preload, pitch, state, ranges, canPlayType, events, once/removeAllListeners, playlist controls, media session metadata, analyzer access, adaptive quality, and dispose are represented by the player console, monitors, and utility buttons.'],
         ['Audio source inputs', 'Source mode switches between URL strings, AudioSourceDescription objects, HttpAudioSource, BlobAudioSource, and a custom AudioSource with open/close counters.'],
         ['Playlist and media session', 'The playlist preview calls setPlaylist with fallbackSources, audioTracks, metadata, getPlaylist, getPlaylistIndex, getAudioTracks, getSelectedAudioTrack, and getMediaSessionMetadata.'],
-        ['createHlsAdapter', 'The HLS adapter is imported from gaudio/hls, initialized with AdaptivePlaybackPreset.Balanced, exposes support and implementation diagnostics, and can update config at runtime.'],
-        ['createDashAdapter', 'The DASH adapter is imported from gaudio/dash, initialized with AdaptivePlaybackPreset.Balanced, exposes support and instance diagnostics, and can update settings at runtime.'],
+        ['createHlsAdapter', 'The HLS adapter is imported from gaudio/hls, initialized with AdaptivePlaybackPresets.Balanced, exposes support and implementation diagnostics, and can update config at runtime.'],
+        ['createDashAdapter', 'The DASH adapter is imported from gaudio/dash, initialized with AdaptivePlaybackPresets.Balanced, exposes support and instance diagnostics, and can update settings at runtime.'],
         ['Adaptive playback types', 'Protocol, implementation, manifest, variant, bitrate, segment, quality selection, and stream error events are shown in live monitors.'],
         ['AudioAnalyzer', 'The utility preview reads player analyzer samples, while the visualization area paints bars, radial spectrum, and waveform canvases from live Web Audio samples.'],
         ['EventEmitter', 'The utility preview registers, emits, removes, and clears a typed listener.'],
@@ -207,6 +209,8 @@ export const demoText = {
       kicker: '立即体验',
       openFullDemo: '打开完整交互 Demo',
       loading: '正在加载样例…',
+      unavailable: '样例暂时无法播放',
+      retry: '重试',
     },
     catalog: {
       ariaLabel: '样例曲目目录',
@@ -317,8 +321,8 @@ export const demoText = {
         ['AudioPlayer', '播放器控制台、监听面板和工具按钮展示构造参数、load/play/pause/stop、seek/fastSeek、音量、速度、静音、循环、自动播放、预加载、音高、状态、时间范围、canPlayType、事件、once/removeAllListeners、playlist、Media Session、analyzer、adaptive quality 和 dispose。'],
         ['Audio source inputs', 'Source 模式可在 URL 字符串、AudioSourceDescription、HttpAudioSource、BlobAudioSource 和带 open/close 计数的自定义 AudioSource 之间切换。'],
         ['Playlist and media session', 'playlist 预览会调用 setPlaylist，并展示 fallbackSources、audioTracks、metadata、getPlaylist、getPlaylistIndex、getAudioTracks、getSelectedAudioTrack 和 getMediaSessionMetadata。'],
-        ['createHlsAdapter', '从 gaudio/hls 导入 HLS 适配器，用 AdaptivePlaybackPreset.Balanced 初始化，展示支持与实现诊断，并可运行时更新 config。'],
-        ['createDashAdapter', '从 gaudio/dash 导入 DASH 适配器，用 AdaptivePlaybackPreset.Balanced 初始化，展示支持与实例诊断，并可运行时更新 settings。'],
+        ['createHlsAdapter', '从 gaudio/hls 导入 HLS 适配器，用 AdaptivePlaybackPresets.Balanced 初始化，展示支持与实现诊断，并可运行时更新 config。'],
+        ['createDashAdapter', '从 gaudio/dash 导入 DASH 适配器，用 AdaptivePlaybackPresets.Balanced 初始化，展示支持与实例诊断，并可运行时更新 settings。'],
         ['Adaptive playback types', '协议、实现、manifest、variant、码率、分段、音质选择和 stream error 事件会显示在实时监听面板。'],
         ['AudioAnalyzer', '工具预览读取播放器 analyzer 样本；频谱区则用 Web Audio 样本分别绘制柱状、径向和波形 canvas。'],
         ['EventEmitter', '工具预览会注册、触发、移除并清空一个类型化监听器。'],
@@ -363,6 +367,8 @@ export interface DemoText {
     kicker: string
     openFullDemo: string
     loading: string
+    unavailable: string
+    retry: string
   }
   catalog: {
     ariaLabel: string

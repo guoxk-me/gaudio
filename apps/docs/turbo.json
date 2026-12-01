@@ -1,0 +1,8 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "build": { "env": ["DOCS_BASE"] },
+    "dev": { "env": ["DOCS_BASE"] }
+  }
+}

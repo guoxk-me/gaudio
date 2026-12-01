@@ -1,13 +1,15 @@
-import type Hls from 'hls.js'
-import type { HlsConfig } from 'hls.js'
+import type { HlsConfig, VideoRange } from 'hls.js'
 import type { AudioEngineEvents } from '../../engine/audio-engine'
+import type { MediaElementAudioEngine } from '../../engine/media-element-audio-engine'
+import type { AdaptivePlaybackPreset } from '../adaptive-audio-types'
 import type { HlsAdapterConfig } from './hls-audio-adapter'
-import { ErrorDetails, ErrorTypes, Events } from 'hls.js'
-import { describe, expect, it } from 'vitest'
+import Hls, { ErrorDetails, ErrorTypes, Events } from 'hls.js'
+import { describe, expect, it, vi } from 'vitest'
 import { HttpAudioSource } from '../../source/http-audio-source'
 import { FakeAudioElement } from '../../test-support/fake-media'
-import { AdaptivePlaybackPreset } from '../adaptive-audio-types'
+import { AdaptivePlaybackPresets } from '../adaptive-audio-types'
 import { HlsAudioAdapterImpl } from './hls-audio-adapter'
+import { createHlsAdapter } from './index'
 
 type HlsListener = (event: Events, payload: unknown) => void
 
@@ -15,8 +17,12 @@ class FakeHls {
   readonly listeners = new Map<Events, HlsListener[]>()
   readonly loadedSources: string[] = []
   levels: Array<{ id: number, bitrate: number, codecSet: string }> = []
-  loadLevel = -1
-  nextLevel = -1
+  manualLevel = -1
+  get autoLevelEnabled(): boolean { return this.manualLevel === -1 }
+  get nextLevel(): number { return this.manualLevel }
+  set nextLevel(index: number) { this.manualLevel = index }
+  get loadLevel(): number { return this.manualLevel }
+  set loadLevel(index: number) { this.manualLevel = index }
   attachedMedia?: HTMLMediaElement
   destroyCalls = 0
 
@@ -59,6 +65,7 @@ function adapterHarness(options: {
   nativeSupport?: CanPlayTypeResult
   hlsSupport?: boolean
   mediaSourceSupport?: boolean
+  beforeRuntimeLoad?: () => Promise<void>
   config?: HlsAdapterConfig
   contentType?: 'vod' | 'long-form' | 'live'
   preset?: AdaptivePlaybackPreset
@@ -79,6 +86,7 @@ function adapterHarness(options: {
     },
     loadHlsRuntime: async () => {
       hlsRuntimeLoadCalls += 1
+      await options.beforeRuntimeLoad?.()
       return {
         createHls: (config) => {
           const hls = new FakeHls(config)
@@ -112,9 +120,9 @@ async function loadEngine(harness: AdapterHarness, url = '/stream.m3u8') {
 
 describe('hlsAudioAdapter', () => {
   it.each([
-    [AdaptivePlaybackPreset.FastStart, 12, 30, 15, 16 * 1024 * 1024, 256_000, 0.9, 0.7, 2, 6_000, 30_000, 2],
-    [AdaptivePlaybackPreset.Balanced, 30, 90, 30, 32 * 1024 * 1024, 384_000, 0.9, 0.65, 4, 10_000, 60_000, 4],
-    [AdaptivePlaybackPreset.Stable, 60, 180, 60, 48 * 1024 * 1024, 256_000, 0.8, 0.55, 8, 15_000, 120_000, 6],
+    [AdaptivePlaybackPresets.FastStart, 12, 30, 15, 16 * 1024 * 1024, 256_000, 0.9, 0.7, 2, 6_000, 30_000, 2],
+    [AdaptivePlaybackPresets.Balanced, 30, 90, 30, 32 * 1024 * 1024, 384_000, 0.9, 0.65, 4, 10_000, 60_000, 4],
+    [AdaptivePlaybackPresets.Stable, 60, 180, 60, 48 * 1024 * 1024, 256_000, 0.8, 0.55, 8, 15_000, 120_000, 6],
   ] as const)(
     'applies the %s audio VOD preset',
     (preset, maxBufferLength, maxMaxBufferLength, backBufferLength, maxBufferSize, abrEwmaDefaultEstimate, abrBandWidthFactor, abrBandWidthUpFactor, maxLoadingDelay, fragmentFirstByteTimeout, fragmentLoadTimeout, fragmentErrorRetries) => {
@@ -296,6 +304,37 @@ describe('hlsAudioAdapter', () => {
     expect(adapterHarness().adapter.getConfig().fragLoadPolicy?.default.errorRetry?.maxNumRetry).toBe(4)
   })
 
+  it('isolates input and snapshot arrays while keeping vendor callbacks and loader classes', async () => {
+    const allowedVideoRanges: VideoRange[] = ['SDR']
+    const xhrSetup = vi.fn()
+    const loader = Hls.DefaultConfig.loader
+    const { adapter } = adapterHarness({ config: { videoPreference: { allowedVideoRanges }, xhrSetup, loader } })
+    allowedVideoRanges.push('PQ')
+    const snapshot = adapter.getConfig()
+    expect(snapshot.videoPreference?.allowedVideoRanges).toEqual(['SDR'])
+    snapshot.videoPreference?.allowedVideoRanges?.push('HLG')
+    expect(adapter.getConfig().videoPreference?.allowedVideoRanges).toEqual(['SDR'])
+    expect(snapshot.xhrSetup).toBe(xhrSetup)
+    expect(snapshot.loader).toBe(loader)
+
+    await adapter.updateConfig({ videoPreference: { allowedVideoRanges } })
+    allowedVideoRanges.pop()
+    expect(adapter.getConfig().videoPreference?.allowedVideoRanges).toEqual(['SDR', 'PQ'])
+  })
+
+  it('reports HLS as unavailable when no media element can be created on the server', async () => {
+    vi.stubGlobal('Audio', undefined)
+    vi.stubGlobal('MediaSource', class {})
+    try {
+      const adapter = createHlsAdapter()
+      expect(adapter.isSupported()).toBe(false)
+      await expect(adapter.createEngine()).rejects.toMatchObject({ code: 'PROTOCOL_UNSUPPORTED' })
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it.each([
     ['native-first', 'probably', true, 'native'],
     ['native-first', '', true, 'hls.js'],
@@ -324,6 +363,20 @@ describe('hlsAudioAdapter', () => {
     expect(harness.adapter.implementation).toBe('native')
   })
 
+  it('recognizes a native browser that only supports the audio/mpegurl MIME type', () => {
+    vi.stubGlobal('Audio', class {
+      canPlayType(mimeType: string): CanPlayTypeResult {
+        return mimeType === 'audio/mpegurl' ? 'probably' : ''
+      }
+    })
+    try {
+      expect(createHlsAdapter({ playbackStrategy: 'native-only' }).isSupported()).toBe(true)
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('falls back to native playback when hls-first runtime support fails', async () => {
     const harness = adapterHarness({
       strategy: 'hls-first',
@@ -337,6 +390,42 @@ describe('hlsAudioAdapter', () => {
     expect(harness.hlsRuntimeLoadCalls()).toBe(1)
     expect(harness.hlsInstances).toHaveLength(0)
     expect(harness.adapter.implementation).toBe('native')
+  })
+
+  it('plays natively when the preferred HLS runtime fails to download', async () => {
+    const harness = adapterHarness({
+      strategy: 'hls-first',
+      nativeSupport: 'probably',
+      beforeRuntimeLoad: vi.fn().mockRejectedValue(new Error('Chunk unavailable')),
+    })
+    const engine = await loadEngine(harness)
+    expect(harness.adapter.implementation).toBe('native')
+    expect(harness.hlsInstances).toHaveLength(0)
+    engine.dispose()
+  })
+
+  it.each([
+    ['hls-only', 'probably'],
+    ['hls-first', ''],
+  ] as const)('preserves the runtime download error when %s cannot fall back', async (strategy, nativeSupport) => {
+    const downloadError = new Error('Chunk unavailable')
+    const { adapter } = adapterHarness({ strategy, nativeSupport, beforeRuntimeLoad: vi.fn().mockRejectedValue(downloadError) })
+    await expect(adapter.createEngine()).rejects.toBe(downloadError)
+  })
+
+  it('prevents a superseded failed import from replacing the newer HLS engine with native playback', async () => {
+    let rejectFirstDownload!: (error: Error) => void
+    const firstDownload = new Promise<void>((_, reject) => {
+      rejectFirstDownload = reject
+    })
+    const beforeRuntimeLoad = vi.fn<() => Promise<void>>().mockReturnValueOnce(firstDownload).mockResolvedValue(undefined)
+    const { adapter } = adapterHarness({ strategy: 'hls-first', nativeSupport: 'probably', beforeRuntimeLoad })
+    const firstEngine = adapter.createEngine()
+    const activeEngine = await adapter.createEngine()
+    rejectFirstDownload(new Error('Stale chunk'))
+    await expect(firstEngine).rejects.toMatchObject({ code: 'LOAD_ABORTED' })
+    expect(adapter.implementation).toBe('hls.js')
+    activeEngine.dispose()
   })
 
   it.each([
@@ -373,11 +462,11 @@ describe('hlsAudioAdapter', () => {
       { id: 0, bitrate: 64_000, codecSet: 'mp4a.40.2' },
       { id: 1, bitrate: 128_000, codecSet: 'mp4a.40.2' },
     ]
-    hls.emit(Events.MANIFEST_LOADED, {
+    hls.emit(Events.MANIFEST_PARSED, {
       url: '/stream.m3u8',
       levels: [
         { id: 0, bitrate: 64_000, audioCodec: 'mp4a.40.2' },
-        { id: 1, bitrate: 128_000, audioCodec: 'mp4a.40.2' },
+        { id: 0, bitrate: 128_000, audioCodec: 'mp4a.40.2' },
       ],
     })
     hls.emit(Events.LEVEL_SWITCHED, { level: 1 })
@@ -418,7 +507,7 @@ describe('hlsAudioAdapter', () => {
       { id: 10, bitrate: 64_000, codecSet: 'mp4a.40.2' },
       { id: 20, bitrate: 128_000, codecSet: 'mp4a.40.2' },
     ]
-    hls.emit(Events.MANIFEST_LOADED, {
+    hls.emit(Events.MANIFEST_PARSED, {
       url: '/stream.m3u8',
       levels: [
         { id: 10, bitrate: 64_000, audioCodec: 'mp4a.40.2' },
@@ -433,6 +522,13 @@ describe('hlsAudioAdapter', () => {
 
     await engine.setAdaptiveQuality?.('20')
 
+    expect(variantChanges).toHaveLength(0)
+    hls.emit(Events.LEVEL_SWITCHED, { level: 1 })
+    expect(variantChanges).toHaveLength(1)
+    const segmentLoads: AudioEngineEvents['segmentloaded'][] = []
+    engine.on('segmentloaded', payload => segmentLoads.push(payload))
+    hls.emit(Events.FRAG_LOADED, { frag: { level: 1, url: '/sample.ts', duration: 4 } })
+    expect(segmentLoads[0].variantId).toBe('20')
     expect(hls.nextLevel).toBe(1)
     expect(engine.getAdaptiveQualitySelection?.()).toBe('20')
     expect(variantChanges.at(-1)).toMatchObject({
@@ -440,6 +536,15 @@ describe('hlsAudioAdapter', () => {
       bitrate: 128_000,
       reason: 'manual',
     })
+
+    // AI modified: the hls.js error controller sets loadLevel to -1 when abandoning a failed manual level.
+    hls.loadLevel = -1
+    hls.emit(Events.ERROR, { type: ErrorTypes.NETWORK_ERROR, details: ErrorDetails.LEVEL_LOAD_ERROR, fatal: false })
+    expect(engine.getAdaptiveQualitySelection?.()).toBe('auto')
+    hls.emit(Events.LEVELS_UPDATED, { levels: hls.levels })
+    expect(hls.manualLevel).toBe(-1)
+    hls.emit(Events.LEVEL_SWITCHED, { level: 1 })
+    expect(variantChanges.at(-1)?.reason).toBe('automatic')
 
     await engine.setAdaptiveQuality?.('auto')
 
@@ -522,6 +627,45 @@ describe('hlsAudioAdapter', () => {
     engine.dispose()
   })
 
+  it('retains position without resuming when paused during a reload', async () => {
+    const harness = adapterHarness({ strategy: 'hls-only' })
+    const engine = await loadEngine(harness)
+    await engine.seek(15)
+    const reload = harness.adapter.updateConfig({}, { apply: 'reload', resumePlayback: true })
+    engine.pause()
+    harness.audioElements.at(-1)?.dispatchEvent(new Event('loadedmetadata'))
+    await reload
+    expect(engine.getCurrentTime()).toBe(15)
+    expect(harness.audioElements.at(-1)?.playCalls).toBe(0)
+    engine.dispose()
+  })
+
+  it.each(['continue', 'seek and pause', 'stop'] as const)('retains the latest intent across overlapping reloads: %s', async (action) => {
+    const harness = adapterHarness({ strategy: 'hls-only' })
+    const engine = await loadEngine(harness)
+    const audio = harness.audioElements.at(-1)!
+    await engine.seek(6)
+    await engine.play()
+    const first = expect(harness.adapter.updateConfig({}, { apply: 'reload' })).rejects.toMatchObject({ code: 'LOAD_ABORTED' })
+    // AI modified: detaching the real MediaSource resets the audio element before a second update can snapshot it.
+    audio.currentTime = 0
+    audio.paused = true
+    let interruptedSeek: PromiseLike<unknown> | undefined
+    if (action === 'seek and pause') {
+      interruptedSeek = expect(engine.seek(9)).rejects.toMatchObject({ code: 'LOAD_ABORTED' })
+      engine.pause()
+    }
+    else if (action === 'stop') {
+      engine.stop()
+    }
+    const second = harness.adapter.updateConfig({}, { apply: 'reload' })
+    audio.dispatchEvent(new Event('loadedmetadata'))
+    await Promise.all([first, interruptedSeek, second])
+    expect(engine.getCurrentTime()).toBe(action === 'continue' ? 6 : action === 'stop' ? 0 : 9)
+    expect(engine.isPaused()).toBe(action !== 'continue')
+    engine.dispose()
+  })
+
   it('does not reload native playback when HLS config changes', async () => {
     const harness = adapterHarness({ strategy: 'native-only', nativeSupport: 'probably' })
     await loadEngine(harness)
@@ -530,6 +674,49 @@ describe('hlsAudioAdapter', () => {
 
     expect(harness.hlsInstances).toHaveLength(0)
     expect(harness.adapter.getConfig()).toMatchObject({ maxBufferLength: 45 })
+  })
+
+  it('applies only the newest seek after replacement metadata arrives', async () => {
+    const harness = adapterHarness({ strategy: 'hls-only' })
+    const engine = await loadEngine(harness)
+    const audio = harness.audioElements.at(-1)!
+    audio.fastSeek = vi.fn((seconds) => {
+      audio.currentTime = seconds
+    })
+    const reload = harness.adapter.updateConfig({}, { apply: 'reload' })
+    const older = expect(engine.seek(7)).rejects.toMatchObject({ code: 'LOAD_ABORTED' })
+    const newest = engine.fastSeek(8)
+    audio.dispatchEvent(new Event('loadedmetadata'))
+    await Promise.all([reload, older, newest])
+    expect(audio.fastSeek).toHaveBeenCalledWith(8)
+    expect(engine.getCurrentTime()).toBe(8)
+    engine.dispose()
+  })
+
+  it('cancels a superseded reload without seeking or resuming the replacement', async () => {
+    const harness = adapterHarness({ strategy: 'hls-only' })
+    const engine = await loadEngine(harness)
+    const errors: string[] = []
+    engine.on('error', error => errors.push(error.code))
+    const interrupted = harness.adapter.updateConfig({}, { apply: 'reload', resumePlayback: true })
+    const next = harness.adapter.updateConfig({}, { apply: 'reload', restorePosition: false, resumePlayback: false })
+    await expect(interrupted).rejects.toMatchObject({ code: 'LOAD_ABORTED' })
+    harness.audioElements.at(-1)?.dispatchEvent(new Event('loadedmetadata'))
+    await next
+    expect(harness.audioElements.at(-1)?.playCalls).toBe(0)
+    expect(errors).toEqual([])
+  })
+
+  it('reports a native media failure only once during an HLS config reload', async () => {
+    const harness = adapterHarness({ strategy: 'hls-only' })
+    const engine = await loadEngine(harness)
+    const errors: string[] = []
+    engine.on('error', failure => errors.push(failure.code))
+    const reload = harness.adapter.updateConfig({}, { apply: 'reload' })
+    harness.audioElements.at(-1)?.dispatchEvent(new Event('error'))
+    await expect(reload).rejects.toMatchObject({ code: 'ENGINE_ERROR' })
+    expect(errors).toEqual(['ENGINE_ERROR'])
+    engine.dispose()
   })
 
   it('rejects an HLS config reload when the replacement manifest fails', async () => {
@@ -547,5 +734,39 @@ describe('hlsAudioAdapter', () => {
     })
 
     await reloadExpectation
+  })
+
+  it('reuses an analyzed hls.js engine across cross-origin manifests while refreshing native HLS', async () => {
+    vi.stubGlobal('location', new URL('https://app.example/player'))
+    vi.stubGlobal('AudioContext', class {
+      readonly destination = {}
+      createMediaElementSource(): { connect: () => void, disconnect: () => void } {
+        return { connect: () => {}, disconnect: () => {} }
+      }
+
+      createAnalyser(): { fftSize: number, disconnect: () => void } {
+        return { fftSize: 2048, disconnect: () => {} }
+      }
+
+      async close(): Promise<void> {}
+    })
+    try {
+      const hlsEngine = await loadEngine(adapterHarness({ strategy: 'hls-only' }))
+      const nativeEngine = await loadEngine(adapterHarness({ strategy: 'native-only', nativeSupport: 'maybe' }))
+      const crossOriginSource = new HttpAudioSource('https://cdn.example/stream.m3u8')
+
+      hlsEngine.createAnalyzer?.()
+      nativeEngine.setCrossOrigin?.('anonymous')
+      nativeEngine.createAnalyzer?.()
+      nativeEngine.setCrossOrigin?.(null)
+
+      expect((hlsEngine as MediaElementAudioEngine).needsFreshElement(crossOriginSource)).toBe(false)
+      expect((nativeEngine as MediaElementAudioEngine).needsFreshElement(crossOriginSource)).toBe(true)
+      hlsEngine.dispose()
+      nativeEngine.dispose()
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

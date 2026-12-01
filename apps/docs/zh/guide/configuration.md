@@ -26,7 +26,7 @@ pnpm add gaudio dashjs
 ## Player 参数
 
 ```ts
-import { AdaptivePlaybackPreset, AudioPlayer } from 'gaudio'
+import { AdaptivePlaybackPresets, AudioPlayer } from 'gaudio'
 import { createDashAdapter } from 'gaudio/dash'
 import { createHlsAdapter } from 'gaudio/hls'
 
@@ -40,11 +40,11 @@ const player = new AudioPlayer({
     createHlsAdapter({
       playbackStrategy: 'native-first',
       contentType: 'vod',
-      preset: AdaptivePlaybackPreset.Balanced,
+      preset: AdaptivePlaybackPresets.Balanced,
     }),
     createDashAdapter({
       contentType: 'vod',
-      preset: AdaptivePlaybackPreset.Balanced,
+      preset: AdaptivePlaybackPresets.Balanced,
     }),
   ],
   preload: 'metadata',
@@ -75,6 +75,7 @@ const player = new AudioPlayer({
 | --- | --- | --- | --- |
 | `source` | `AudioSourceInput` | `undefined` | 初始 source。只有 `load()` 或 idle 状态下的 `play()` 会真正打开。 |
 | `adapters` | `readonly AudioEngineAdapter[]` | `[]` | 内部 router 可用的 HLS、DASH 或未来协议 adapter。注入自定义 engine 时不要同时传入。 |
+| `crossOrigin` | `anonymous / use-credentials / null` | 媒体元素原有设置 | 原生媒体请求的 CORS 模式。 |
 | `analyzer` | `boolean \| AudioPlayerAnalyzerOptions` | `undefined` | `true` 使用默认 `fftSize` 创建 player 持有的 Web Audio 分析器。 |
 | `mediaSession` | `boolean \| AudioMediaSessionOptions` | `undefined` | 在支持的浏览器中接入浏览器、键盘、耳机和系统媒体控制。 |
 | `preload` | `'none' \| 'metadata' \| 'auto'` | `'metadata'` | 应用于当前和后续 source 的浏览器 preload hint。 |
@@ -180,8 +181,10 @@ player.setPlaylist(
 | `metadata` | `AudioMediaSessionMetadata` | `undefined` | 当前曲目的 Media Session metadata。 |
 | `audioTracks` | `readonly AudioTrack[]` | `undefined` | 语言、配音或 companion audio source。 |
 | `defaultAudioTrackId` | `string` | 第一个 audio track | 存在 alternate audio track 时的初始选择。 |
+| `AudioPlaylistOptions.autoAdvance` | `boolean` | `true` | 曲目结束时自动继续播放。 |
+| `AudioPlaylistOptions.repeatMode` | `off / one / all` | `off` | 依次播放至列表末尾、单曲重复或列表循环。 |
 | `AudioPlaylistOptions.startIndex` | `number` | `0` | 赋值 playlist 时选择的零基曲目索引。 |
-| `AudioPlaylistNavigationOptions.autoplay` | `boolean` | `false` | `next()`、`previous()` 或 `selectPlaylistTrack()` 加载后是否开始播放。 |
+| `AudioPlaylistNavigationOptions.autoplay` | `boolean` | 播放器的 autoplay 设置 | `next()`、`previous()` 或 `selectPlaylistTrack()` 加载后是否开始播放。 |
 | `AudioTrackSelectionOptions.preserveTime` | `boolean` | `true` | 切换 alternate audio 时保持节目位置。 |
 | `AudioTrackSelectionOptions.autoplay` | `boolean \| 'preserve'` | `'preserve'` | 除非显式设置，否则沿用切换前暂停/播放状态。 |
 
@@ -243,18 +246,20 @@ const waveform = analyzer?.getWaveformData({ sampleCount: 128 })
 | `fftSize` | `2048` | 必须是浏览器支持的 `AnalyserNode.fftSize` 值。 |
 | `createAnalyzer` | engine factory | 自定义 engine 或应用自己的 Web Audio 图负责分析时使用。 |
 
-跨域媒体可以正常播放，但如果响应没有通过 CORS 允许 Web Audio 访问，analyzer 仍可能返回静音样本。
+跨域频谱分析请设置 `crossOrigin: 'anonymous'`。媒体元素的跨域请求需要凭据时使用 `'use-credentials'`，服务端也需允许携带凭据。省略时保留元素原有设置，传入 `null` 使用普通媒体播放。原生媒体使用普通请求时，分析器会在浏览器支持的情况下通过 `captureStream()` 读取音频。即使遇到重定向，声音仍由媒体元素输出。浏览器不支持或禁止采集时，`getAnalyzer()` 可能返回 `undefined`。需要稳定的原生音频分析时，同源曲目也建议显式设置 CORS 模式。MSE 适配器自行请求清单和分片，凭据通过对应厂商的网络配置设置。
+
+两个采样方法都支持传入 `{ target: buffer }` 复用 Uint8Array，缓冲区长度决定采样数。频点索引乘以 `analyzer.binWidthHz` 即为频率（Hz）。
 
 ## 自适应 adapter 配置
 
 ```ts
-import { AdaptivePlaybackPreset } from 'gaudio'
+import { AdaptivePlaybackPresets } from 'gaudio'
 import { createHlsAdapter } from 'gaudio/hls'
 
 const hlsAdapter = createHlsAdapter({
   playbackStrategy: 'hls-first',
   contentType: 'long-form',
-  preset: AdaptivePlaybackPreset.Stable,
+  preset: AdaptivePlaybackPresets.Stable,
   config: {
     maxBufferLength: 75,
     fragLoadPolicy: {
@@ -269,17 +274,17 @@ const hlsAdapter = createHlsAdapter({
 | HLS 参数 | 默认值 | 说明 |
 | --- | --- | --- |
 | `contentType` | `'vod'` | `'vod'`、`'long-form'` 或 `'live'` 内容调优。 |
-| `preset` | `AdaptivePlaybackPreset.Balanced` | `FastStart`、`Balanced` 或 `Stable` 音频 profile。 |
+| `preset` | `AdaptivePlaybackPresets.Balanced` | `FastStart`、`Balanced` 或 `Stable` 音频 profile。 |
 | `playbackStrategy` | `'native-first'` | `'native-first'`、`'hls-first'`、`'native-only'` 或 `'hls-only'`。 |
 | `config` | `{}` | 深度 partial 的 `hls.js` 构造配置。原生 HLS 播放会忽略它。 |
 
 ```ts
-import { AdaptivePlaybackPreset } from 'gaudio'
+import { AdaptivePlaybackPresets } from 'gaudio'
 import { createDashAdapter } from 'gaudio/dash'
 
 const dashAdapter = createDashAdapter({
   contentType: 'live',
-  preset: AdaptivePlaybackPreset.FastStart,
+  preset: AdaptivePlaybackPresets.FastStart,
   settings: {
     streaming: {
       buffer: {
@@ -298,7 +303,7 @@ const dashAdapter = createDashAdapter({
 | DASH 参数 | 默认值 | 说明 |
 | --- | --- | --- |
 | `contentType` | `'vod'` | `'vod'`、`'long-form'` 或 `'live'` 内容调优。 |
-| `preset` | `AdaptivePlaybackPreset.Balanced` | `FastStart`、`Balanced` 或 `Stable` 音频 profile。 |
+| `preset` | `AdaptivePlaybackPresets.Balanced` | `FastStart`、`Balanced` 或 `Stable` 音频 profile。 |
 | `settings` | `{}` | 创建 DASH engine 时应用的深度 partial dash.js settings。 |
 
 Preset 数值、内容类型行为、音质选择和诊断见[自适应播放](./adaptive-playback.md)。

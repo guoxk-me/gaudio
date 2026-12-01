@@ -16,6 +16,7 @@ const {
   demoTracks,
   isActiveTrack,
   isBusy,
+  isCatalogSource,
   selectFormat,
   selectTrack,
 } = props.demo
@@ -44,7 +45,7 @@ const {
         variant="outline"
         class="gaudio-studio__format-grid"
         :aria-label="text.catalog.format"
-        :model-value="activeFormatFolder"
+        :model-value="isCatalogSource ? activeFormatFolder : ''"
         @update:model-value="(value) => {
           if (!value || typeof value !== 'string') return
           const formatGroup = demoFormatGroups.find(group => group.folder === value)

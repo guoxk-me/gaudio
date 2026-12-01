@@ -60,6 +60,19 @@ describe('eventEmitter', () => {
     expect(states).toEqual(['first:playing', 'first:idle', 'second:idle'])
   })
 
+  it('consumes a once listener only once across nested listener snapshots', () => {
+    const emitter = new EventEmitter<TestEvents>()
+    const states: string[] = []
+    emitter.on('statechange', (state) => {
+      if (state === 'playing') {
+        emitter.emit('statechange', 'idle')
+      }
+    })
+    emitter.once('statechange', state => states.push(state))
+    emitter.emit('statechange', 'playing')
+    expect(states).toEqual(['idle'])
+  })
+
   it('clears handlers for one event without removing other events', () => {
     const emitter = new EventEmitter<TestEvents>()
     const states: string[] = []
@@ -76,5 +89,17 @@ describe('eventEmitter', () => {
 
     expect(states).toEqual([])
     expect(endCount).toBe(1)
+  })
+
+  it.each([0, ''] as const)('clears only the specified event when its name is %j', (eventName) => {
+    const emitter = new EventEmitter<Record<0 | '' | 'ended', undefined>>()
+    const events: Array<0 | '' | 'ended'> = []
+    emitter.on(eventName, () => events.push(eventName))
+    emitter.on('ended', () => events.push('ended'))
+
+    emitter.clear(eventName)
+    emitter.emit(eventName, undefined)
+    emitter.emit('ended', undefined)
+    expect(events).toEqual(['ended'])
   })
 })

@@ -51,6 +51,8 @@ export interface AudioPlayerAnalyzerOptions {
 
 /** Configures a new {@link AudioPlayer}. */
 export interface AudioPlayerOptions {
+  /** Media element CORS mode. Omit to retain the element default, or use null for ordinary playback. */
+  crossOrigin?: 'anonymous' | 'use-credentials' | null
   /** Initial source. It is not loaded until {@link AudioPlayer.load} or {@link AudioPlayer.play} runs. */
   source?: AudioSourceInput
   /** Adaptive protocol adapters available to the internally managed engine router. */

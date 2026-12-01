@@ -1,6 +1,7 @@
 // @env browser
 
 import type { HlsAdapterOptions, HlsAdapterRuntime, HlsAudioAdapter } from './hls-audio-adapter'
+import { lazyRuntime } from '../lazy-runtime'
 import { HlsAudioAdapterImpl } from './hls-audio-adapter'
 
 export type {
@@ -15,9 +16,7 @@ export type {
 } from './hls-audio-adapter'
 export type { HlsConfig } from 'hls.js'
 
-type HlsModule = typeof import('hls.js')
-
-let hlsRuntimePromise: Promise<HlsAdapterRuntime> | undefined
+const importHls = lazyRuntime(() => import('hls.js'))
 
 function hasMediaSourceSupport(): boolean {
   const mediaGlobal = globalThis as typeof globalThis & {
@@ -29,18 +28,16 @@ function hasMediaSourceSupport(): boolean {
     || typeof mediaGlobal.WebKitMediaSource !== 'undefined'
 }
 
-async function loadHlsRuntime(): Promise<HlsAdapterRuntime> {
-  // AI modified: cache the optional peer so native HLS playback avoids loading hls.js.
-  hlsRuntimePromise ??= import('hls.js').then((hlsModule: HlsModule) => {
-    const HlsConstructor = hlsModule.default
-    return {
-      createHls: config => new HlsConstructor(config),
-      events: hlsModule.Events,
-      errorTypes: hlsModule.ErrorTypes,
-      isSupported: () => HlsConstructor.isSupported(),
-    }
-  })
-  return hlsRuntimePromise
+async function loadHlsRuntime(importModule: typeof importHls): Promise<HlsAdapterRuntime> {
+  // AI modified: the module loader caches successful imports; allow a failed chunk request to retry.
+  const hlsModule = await importModule()
+  const HlsConstructor = hlsModule.default
+  return {
+    createHls: config => new HlsConstructor(config),
+    events: hlsModule.Events,
+    errorTypes: hlsModule.ErrorTypes,
+    isSupported: () => HlsConstructor.isSupported(),
+  }
 }
 
 /**
@@ -52,9 +49,11 @@ async function loadHlsRuntime(): Promise<HlsAdapterRuntime> {
  * @returns A reusable HLS adapter. One adapter can be owned by only one active player router.
  */
 export function createHlsAdapter(options: HlsAdapterOptions = {}): HlsAudioAdapter {
+  const importModule = options.loadRuntime ? lazyRuntime(options.loadRuntime) : importHls
   return new HlsAudioAdapterImpl(options, {
-    audioElementFactory: () => new Audio(),
-    loadHlsRuntime,
+    // AI modified: SSR and workers can query support before a media element is available.
+    audioElementFactory: () => typeof Audio === 'undefined' ? undefined : new Audio(),
+    loadHlsRuntime: () => loadHlsRuntime(importModule),
     hasHlsRuntimeSupport: hasMediaSourceSupport,
   })
 }

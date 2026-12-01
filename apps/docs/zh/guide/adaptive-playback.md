@@ -11,22 +11,24 @@ pnpm add gaudio hls.js
 pnpm add gaudio dashjs
 ```
 
+两个适配器默认按需导入已安装的运行时。下载失败后可以再次调用 `load()`。浏览器可能缓存失败的模块 URL；需要同页恢复时，给适配器传入 `loadRuntime(attempt)`，在重试时选择由部署方授权的新模块地址。首次调用的 attempt 为 0，签名 URL 与完整性策略由加载器管理。
+
 ## 注册适配器
 
 ```ts
-import { AdaptivePlaybackPreset, AudioPlayer } from 'gaudio'
+import { AdaptivePlaybackPresets, AudioPlayer } from 'gaudio'
 import { createDashAdapter } from 'gaudio/dash'
 import { createHlsAdapter } from 'gaudio/hls'
 
 const hlsAdapter = createHlsAdapter({
   playbackStrategy: 'native-first',
   contentType: 'vod',
-  preset: AdaptivePlaybackPreset.Balanced,
+  preset: AdaptivePlaybackPresets.Balanced,
 })
 
 const dashAdapter = createDashAdapter({
   contentType: 'vod',
-  preset: AdaptivePlaybackPreset.Balanced,
+  preset: AdaptivePlaybackPresets.Balanced,
 })
 
 const player = new AudioPlayer({
@@ -46,8 +48,8 @@ GAudio 按下面顺序选择 engine：
 | 优先级 | Source metadata | 结果 |
 | --- | --- | --- |
 | 1 | `AudioSourceDescription` 或自定义 `AudioSource` 上的显式 `protocol` | 严格使用指定的 `media`、`hls` 或 `dash`。 |
-| 2 | 已知 MIME type | HLS MIME type 选择 `hls`；`application/dash+xml` 选择 `dash`。 |
-| 3 | URL pathname 后缀 | `.m3u8` 选择 `hls`；`.mpd` 选择 `dash`；query string 和 fragment 会被忽略。 |
+| 2 | 已知 MIME type | `application/vnd.apple.mpegurl`、`audio/mpegurl` 和 `application/x-mpegurl` 选择 HLS。`application/dash+xml` 选择 DASH。 |
+| 3 | URL pathname 后缀 | `.m3u8` 和 `.m3u` 选择 HLS，`.mpd` 选择 DASH。忽略查询参数和片段标识。 |
 | 4 | 没有匹配 | 回退到内置 media element engine。 |
 
 签名 URL、CDN 网关 URL 或无后缀 endpoint 应使用显式 metadata：
@@ -66,7 +68,7 @@ player.setSource({
 
 ```ts
 const hlsAdapter = createHlsAdapter({
-  preset: AdaptivePlaybackPreset.Stable,
+  preset: AdaptivePlaybackPresets.Stable,
   contentType: 'long-form',
   playbackStrategy: 'hls-first',
   config: {
@@ -92,7 +94,7 @@ Strategy 行为是确定性的：
 | Strategy | 行为 |
 | --- | --- |
 | `native-first` | 优先使用原生 HLS，不可用时使用 `hls.js`。 |
-| `hls-first` | 优先使用 `hls.js`，不可用时使用原生 HLS。 |
+| `hls-first` | 优先使用 `hls.js`。模块加载失败或报告不支持播放时，如果浏览器支持原生 HLS，就回退到原生播放。 |
 | `native-only` | 只使用原生 HLS，不可用则 `PROTOCOL_UNSUPPORTED`。 |
 | `hls-only` | 只使用 `hls.js`，不可用则 `PROTOCOL_UNSUPPORTED`。 |
 
@@ -104,7 +106,7 @@ HLS request policy 覆盖会递归合并。只修改一个 retry 值，不会丢
 
 ```ts
 const dashAdapter = createDashAdapter({
-  preset: AdaptivePlaybackPreset.FastStart,
+  preset: AdaptivePlaybackPresets.FastStart,
   contentType: 'live',
   settings: {
     streaming: {
@@ -131,7 +133,7 @@ DASH settings 会递归合并，active 状态下通过 dash.js `updateSettings()
 
 ## 播放预设
 
-两个自适应 adapter 在未指定 preset 时都会使用 `AdaptivePlaybackPreset.Balanced`。
+两个自适应 adapter 在未指定 preset 时都会使用 `AdaptivePlaybackPresets.Balanced`。
 
 | Preset | 适用场景 | 缓冲行为 | 网络行为 |
 | --- | --- | --- | --- |
@@ -184,7 +186,7 @@ Preset 会配置音频 VOD 的缓冲、内存限制、ABR 估计、请求超时�
 | `'long-form'` | 有声书、长播客、归档节目和多小时媒体 | 更大的前向和后向缓冲、更高内存上限、更长 segment 超时、更多 segment 重试 | 更大的高质量和保留缓冲、更低长音频阈值、更长 segment 超时、更多 segment 重试 |
 | `'live'` | 直播电台、滚动 HLS/DASH 活动和类似 DVR 的流 | 启用低延迟模式、短前向缓冲、有界直播 back buffer、更强 playlist/segment 重试 | 启用 suggested live delay、live catch-up、短前向缓冲、保留 DVR 缓冲、更强 MPD/segment 重试 |
 
-对于 HLS，浏览器原生播放不会使用 `hls.js` 构造配置。需要强制应用直播或长音频 HLS 调优时，请使用 `playbackStrategy: 'hls-first'` 或 `'hls-only'`。
+直播或长音频播放必须采用特定的 `hls.js` 配置时，请使用 `playbackStrategy: 'hls-only'`。选择 `hls-first` 后，如果回退到原生 HLS，播放参数由浏览器管理。
 
 浏览器 media element 能直接播放的 Icecast 和 Shoutcast 流目前应走普通 `media` 路径。专门的 Icecast/Shoutcast metadata 和重连 helper 属于后续独立 adapter 范围。
 

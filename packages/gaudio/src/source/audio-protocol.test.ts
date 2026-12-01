@@ -15,7 +15,9 @@ describe('resolveAudioProtocol', () => {
 
   it.each([
     'application/vnd.apple.mpegurl',
+    'audio/MPEGURL; charset=utf-8',
     'application/x-mpegURL',
+    ' Application/Vnd.Apple.MpegURL ; charset=utf-8',
   ])('recognizes HLS MIME type %s case-insensitively', (mimeType) => {
     const source = new HttpAudioSource({
       url: '/stream?id=1',
@@ -36,6 +38,7 @@ describe('resolveAudioProtocol', () => {
 
   it.each([
     ['/audio/episode.m3u8?token=abc#start', 'hls'],
+    ['/audio/episode.M3U?token=abc#start', 'hls'],
     ['/audio/episode.MPD?token=abc#start', 'dash'],
   ] as const)('uses the URL pathname extension for %s', (url, protocol) => {
     expect(resolveAudioProtocol(new HttpAudioSource(url))).toBe(protocol)
@@ -43,5 +46,11 @@ describe('resolveAudioProtocol', () => {
 
   it('uses the media engine for unknown URLs', () => {
     expect(resolveAudioProtocol(new HttpAudioSource('/audio/episode.mp3'))).toBe('media')
+  })
+
+  it('reports invalid URLs with a source error', () => {
+    expect(() => resolveAudioProtocol(new HttpAudioSource('http://['))).toThrow(
+      expect.objectContaining({ code: 'SOURCE_UNAVAILABLE' }),
+    )
   })
 })

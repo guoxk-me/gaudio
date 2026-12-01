@@ -5,7 +5,7 @@ import type { AudioFormatSupport, PreloadMode, TimeRange } from '../engine/audio
 import type { AudioSource, AudioSourceInput } from '../source/audio-source'
 import type { AudioPlayerEvents } from './audio-player-events'
 import type { AudioPlayerAnalyzerOptions, AudioPlayerOptions, PlaybackState } from './audio-player-options'
-import type { AudioPlaylistNavigationOptions, AudioPlaylistOptions, AudioPlaylistTrack, AudioTrack, AudioTrackSelectionOptions } from './audio-playlist'
+import type { AudioPlaylistNavigationOptions, AudioPlaylistOptions, AudioPlaylistRepeatMode, AudioPlaylistTrack, AudioTrack, AudioTrackSelectionOptions } from './audio-playlist'
 import type { AudioMediaSessionMetadata, AudioMediaSessionOptions } from './browser-media-session'
 import { audioEngineEventNames } from '../engine/audio-engine'
 import { AudioEngineRouter } from '../engine/audio-engine-router'
@@ -16,9 +16,17 @@ import { BrowserMediaSession } from './browser-media-session'
 
 const defaultAnalyzerFftSize = 2048
 
+interface LoadPosition {
+  seconds: number
+  method: 'seek' | 'fastSeek'
+  resolve?: () => void
+  reject?: (cause: unknown) => void
+}
+
 /** High-level controller for loading, playing, observing, and switching audio sources. */
 export class AudioPlayer {
   private readonly events = new EventEmitter<AudioPlayerEvents>()
+  private readonly removeEngineListeners: Array<() => void> = []
   private readonly engine: AudioEngine
   private readonly analyzerOptions?: AudioPlayerAnalyzerOptions
   private readonly mediaSession?: BrowserMediaSession
@@ -26,10 +34,17 @@ export class AudioPlayer {
   private mediaSessionMetadata?: AudioMediaSessionMetadata
   private source?: AudioSource
   private playlist: readonly AudioPlaylistTrack[] = []
+  private autoAdvance = true
+  private repeatMode: AudioPlaylistRepeatMode = 'off'
   private playlistIndex = -1
   private selectedAudioTrackId?: string
   private state: PlaybackState = 'idle'
   private loadRequestId = 0
+  private playbackIntentId = 0
+  private publishedErrorCount = 0
+  private pendingLoad?: { completion: Promise<void>, shouldPlay: boolean, position?: LoadPosition }
+  private rejectCandidate?: (error: GAudioError) => void
+  private isDisposed = false
   private hasLoadedSource = false
   private shouldAutoplay: boolean
 
@@ -46,9 +61,8 @@ export class AudioPlayer {
       throw new TypeError('AudioPlayer cannot combine adapters with an explicit custom engine')
     }
 
-    // AI modified: the router owns protocol engines only when callers do not inject a custom engine.
-    this.engine = engine ?? new AudioEngineRouter({ adapters: options.adapters })
     this.analyzerOptions = this.playerAnalyzerOptions(options.analyzer)
+    this.engine = engine ?? new AudioEngineRouter({ adapters: options.adapters })
     this.mediaSessionMetadata = typeof options.mediaSession === 'object' && options.mediaSession.metadata
       ? {
           title: options.mediaSession.metadata.title,
@@ -68,6 +82,10 @@ export class AudioPlayer {
         this.source = this.audioSourceForInput(options.source)
       }
 
+      // AI modified: CORS is a transport decision shared by current and future media elements.
+      if (options.crossOrigin !== undefined) {
+        this.engine.setCrossOrigin?.(options.crossOrigin)
+      }
       this.engine.setPreload(options.preload ?? 'metadata')
       // AI modified: disable engine-native autoplay so load() owns the observable playback attempt.
       this.engine.setAutoplay(false)
@@ -114,6 +132,38 @@ export class AudioPlayer {
     return this.playlistIndex
   }
 
+  /** @returns Whether playlist playback automatically continues when a track ends. */
+  getAutoAdvance(): boolean {
+    return this.autoAdvance
+  }
+
+  /**
+   * Controls whether playlist playback automatically continues when a track ends.
+   *
+   * @param shouldAutoAdvance `true` to continue playlist playback automatically after `ended`.
+   */
+  setAutoAdvance(shouldAutoAdvance: boolean): void {
+    this.assertActive()
+    // AI modified: allow toggling playlist auto-advance without replacing or unloading the active track.
+    this.autoAdvance = shouldAutoAdvance
+  }
+
+  /** @returns The current playlist repeat mode used while auto-advance is enabled. */
+  getRepeatMode(): AudioPlaylistRepeatMode {
+    return this.repeatMode
+  }
+
+  /**
+   * Updates playlist end-of-track repeat behavior without unloading the current track.
+   *
+   * @param repeatMode Repeat policy (`'off'`, `'one'`, or `'all'`).
+   */
+  setRepeatMode(repeatMode: AudioPlaylistRepeatMode): void {
+    this.assertActive()
+    // AI modified: allow switching repeat mode live from player controls without resetting playback.
+    this.repeatMode = repeatMode
+  }
+
   /** @returns Audio tracks available for the selected playlist track. */
   getAudioTracks(): readonly AudioTrack[] {
     return this.activePlaylistTrack()?.audioTracks ?? []
@@ -150,6 +200,7 @@ export class AudioPlayer {
    * @param preload Amount of media data the browser should preload.
    */
   setPreload(preload: PreloadMode): void {
+    this.assertActive()
     this.engine.setPreload(preload)
   }
 
@@ -164,6 +215,7 @@ export class AudioPlayer {
    * @param shouldAutoplay `true` to make {@link load} call {@link play} after loading.
    */
   setAutoplay(shouldAutoplay: boolean): void {
+    this.assertActive()
     // AI modified: player-managed autoplay keeps browser policy failures observable through load().
     this.shouldAutoplay = shouldAutoplay
   }
@@ -180,6 +232,7 @@ export class AudioPlayer {
    * @throws {RangeError} When `volume` is not finite or is outside `0` through `1`.
    */
   setVolume(volume: number): void {
+    this.assertActive()
     if (!Number.isFinite(volume) || volume < 0 || volume > 1) {
       throw new RangeError('Volume must be a finite number between 0 and 1')
     }
@@ -197,6 +250,7 @@ export class AudioPlayer {
    * @param isMuted `true` to suppress audio output without changing volume.
    */
   setMuted(isMuted: boolean): void {
+    this.assertActive()
     this.engine.setMuted(isMuted)
   }
 
@@ -211,6 +265,7 @@ export class AudioPlayer {
    * @param isLooping `true` to restart playback after the source ends.
    */
   setLoop(isLooping: boolean): void {
+    this.assertActive()
     this.engine.setLoop(isLooping)
   }
 
@@ -226,6 +281,7 @@ export class AudioPlayer {
    * @throws {RangeError} When `rate` is not finite or is not greater than `0`.
    */
   setPlaybackRate(rate: number): void {
+    this.assertActive()
     if (!Number.isFinite(rate) || rate <= 0) {
       throw new RangeError('Playback rate must be a finite number greater than 0')
     }
@@ -244,6 +300,7 @@ export class AudioPlayer {
    * @param shouldPreservePitch `true` to preserve the original audio pitch.
    */
   setPreservesPitch(shouldPreservePitch: boolean): void {
+    this.assertActive()
     this.engine.setPreservesPitch(shouldPreservePitch)
   }
 
@@ -308,6 +365,7 @@ export class AudioPlayer {
    * @param metadata Metadata shown by browser and operating-system media controls.
    */
   setMediaSessionMetadata(metadata: AudioMediaSessionMetadata | undefined): void {
+    this.assertActive()
     this.mediaSessionMetadata = metadata
       ? {
           title: metadata.title,
@@ -344,6 +402,7 @@ export class AudioPlayer {
    * @param variantId `'auto'` for automatic ABR or a variant identifier from {@link getAdaptiveVariants}.
    */
   async setAdaptiveQuality(variantId: AdaptiveQualitySelection): Promise<void> {
+    this.assertActive()
     if (!this.engine.setAdaptiveQuality) {
       throw new GAudioError('PROTOCOL_UNSUPPORTED', 'Adaptive quality selection is unavailable for the active source')
     }
@@ -359,6 +418,7 @@ export class AudioPlayer {
    * @param source URL, source description, or custom source implementation.
    */
   setSource(source: AudioSourceInput): void {
+    this.assertActive()
     this.playlist = []
     this.playlistIndex = -1
     this.selectedAudioTrackId = undefined
@@ -372,6 +432,13 @@ export class AudioPlayer {
    * @param options Selection options for the initial track.
    */
   setPlaylist(playlist: readonly AudioPlaylistTrack[], options: AudioPlaylistOptions = {}): void {
+    this.assertActive()
+    const startIndex = options.startIndex ?? 0
+    if (playlist.length && (!Number.isInteger(startIndex) || startIndex < 0 || startIndex >= playlist.length)) {
+      throw new RangeError('Playlist index must reference an existing track')
+    }
+    this.autoAdvance = options.autoAdvance ?? true
+    this.repeatMode = options.repeatMode ?? 'off'
     this.playlist = playlist.map(track => ({
       source: track.source,
       fallbackSources: track.fallbackSources ? [...track.fallbackSources] : undefined,
@@ -400,18 +467,17 @@ export class AudioPlayer {
     if (this.playlist.length === 0) {
       this.playlistIndex = -1
       this.selectedAudioTrackId = undefined
-      this.loadRequestId += 1
+      this.cancelLoad()
       this.releaseAnalyzer()
       this.engine.unload()
       this.source = undefined
       this.hasLoadedSource = false
       this.setState('idle')
       this.updateMediaSessionMetadata()
+      this.updateMediaSessionPosition()
       return
     }
 
-    const startIndex = options.startIndex ?? 0
-    this.assertPlaylistIndex(startIndex)
     this.playlistIndex = startIndex
     this.selectedAudioTrackId = this.defaultAudioTrackId(this.playlist[startIndex])
     // AI modified: playlist selection reuses the same source lifecycle as direct source changes.
@@ -425,6 +491,7 @@ export class AudioPlayer {
    * @returns `true` when a next track was selected.
    */
   async next(options: AudioPlaylistNavigationOptions = {}): Promise<boolean> {
+    this.assertActive()
     if (this.playlistIndex < 0 || this.playlistIndex >= this.playlist.length - 1) {
       return false
     }
@@ -440,6 +507,7 @@ export class AudioPlayer {
    * @returns `true` when a previous track was selected.
    */
   async previous(options: AudioPlaylistNavigationOptions = {}): Promise<boolean> {
+    this.assertActive()
     if (this.playlistIndex <= 0) {
       return false
     }
@@ -455,16 +523,13 @@ export class AudioPlayer {
    * @param options Playback behavior after the track loads.
    */
   async selectPlaylistTrack(index: number, options: AudioPlaylistNavigationOptions = {}): Promise<void> {
+    this.assertActive()
     this.assertPlaylistIndex(index)
     this.playlistIndex = index
     this.selectedAudioTrackId = this.defaultAudioTrackId(this.playlist[index])
     this.selectSource(this.activePlaylistSource())
 
-    await this.load()
-
-    if (options.autoplay) {
-      await this.play()
-    }
+    await this.startLoad(options.autoplay)
   }
 
   /**
@@ -474,13 +539,15 @@ export class AudioPlayer {
    * @param options Continuity behavior while switching sources.
    */
   async selectAudioTrack(audioTrackId: string, options: AudioTrackSelectionOptions = {}): Promise<void> {
+    this.assertActive()
     const audioTrack = this.getAudioTracks().find(track => track.id === audioTrackId)
     if (!audioTrack) {
       throw new RangeError('Audio track id must reference an available audio track')
     }
 
-    const previousTime = this.getCurrentTime()
-    const wasPlaying = !this.isPaused()
+    // AI modified: another switch can begin while the element is unloaded and its time and play state are reset.
+    const previousTime = this.pendingLoad?.position?.seconds ?? this.getCurrentTime()
+    const wasPlaying = this.pendingLoad?.shouldPlay ?? !this.isPaused()
     const shouldPreserveTime = options.preserveTime ?? true
     const shouldResumePlayback = options.autoplay === 'preserve' || options.autoplay === undefined
       ? wasPlaying
@@ -489,19 +556,11 @@ export class AudioPlayer {
     this.selectedAudioTrackId = audioTrack.id
     // AI modified: alternate audio tracks are same-program source switches, so keep playlist context intact.
     this.selectSource(audioTrack.source)
-    await this.load()
-
-    if (shouldPreserveTime) {
-      await this.seek(previousTime)
-    }
-
-    if (shouldResumePlayback) {
-      await this.play()
-    }
+    await this.startLoad(shouldResumePlayback, shouldPreserveTime ? previousTime : undefined)
   }
 
   private selectSource(source: AudioSourceInput): void {
-    this.loadRequestId += 1
+    this.cancelLoad()
     this.releaseAnalyzer()
     this.engine.unload()
     this.source = this.audioSourceForInput(source)
@@ -519,25 +578,76 @@ export class AudioPlayer {
    * @throws {@link GAudioError} When no source is configured, loading fails, loading is superseded, or autoplay is blocked.
    */
   async load(): Promise<void> {
+    await this.startLoad()
+  }
+
+  // AI modified: capture the autoplay default at load start so only playback controls can override this request.
+  private async startLoad(shouldPlay = this.shouldAutoplay, resumeTime?: number): Promise<void> {
+    this.assertActive()
     if (!this.source) {
       const error = new GAudioError('SOURCE_UNAVAILABLE', 'Audio source is required before loading')
       this.publishError(error)
       throw error
     }
 
-    const loadRequestId = ++this.loadRequestId
+    this.cancelLoad()
+    const loadRequestId = this.loadRequestId
     this.hasLoadedSource = false
     this.releaseAnalyzer()
+    // AI modified: register the operation before notifying listeners so play() can join this load.
+    const completion = Promise.resolve().then(() => this.finishLoad(loadRequestId))
+    this.pendingLoad = { completion, shouldPlay, position: resumeTime === undefined ? undefined : { seconds: resumeTime, method: 'seek' } }
+    this.updateMediaSessionPosition()
     this.setState('loading')
-
     try {
-      await this.loadCurrentSource()
+      await completion
     }
     catch (error) {
-      if (error instanceof GAudioError && error.code === 'LOAD_ABORTED') {
-        if (loadRequestId === this.loadRequestId) {
-          this.setState('idle')
+      if (loadRequestId === this.loadRequestId) {
+        this.pendingLoad?.position?.reject?.(error)
+      }
+      throw error
+    }
+    finally {
+      if (loadRequestId === this.loadRequestId) {
+        this.pendingLoad = undefined
+      }
+    }
+  }
+
+  private async finishLoad(loadRequestId: number): Promise<void> {
+    try {
+      await this.loadCurrentSource(loadRequestId)
+      this.assertCurrentLoad(loadRequestId)
+      this.ensureAnalyzer()
+      this.hasLoadedSource = true
+      this.updateMediaSessionPosition()
+      this.setState('ready')
+      this.assertCurrentLoad(loadRequestId)
+      // AI modified: later seeks replace the old track's resume position and settle on the replacement source.
+      const pending = this.pendingLoad
+      while (pending?.position) {
+        const position = pending.position
+        try {
+          await this.engine[position.method](position.seconds)
         }
+        catch (error) {
+          if (position === pending.position) {
+            throw error
+          }
+        }
+        this.assertCurrentLoad(loadRequestId)
+        if (position === pending.position) {
+          pending.position = undefined
+          this.updateMediaSessionPosition()
+          position.resolve?.()
+        }
+      }
+    }
+    catch (error) {
+      this.assertCurrentLoad(loadRequestId)
+      if (error instanceof GAudioError && error.code === 'LOAD_ABORTED') {
+        this.setState('idle')
         throw error
       }
 
@@ -545,29 +655,13 @@ export class AudioPlayer {
         ? error
         : new GAudioError('ENGINE_ERROR', 'Audio source could not be loaded', error)
 
-      if (loadRequestId === this.loadRequestId && this.state !== 'error') {
+      if (this.state !== 'error') {
         this.publishError(playerError)
       }
       throw playerError
     }
-
-    if (loadRequestId === this.loadRequestId) {
-      this.hasLoadedSource = true
-      try {
-        this.ensureAnalyzer()
-      }
-      catch (error) {
-        const playerError = error instanceof GAudioError
-          ? error
-          : new GAudioError('ENGINE_ERROR', 'Audio analyzer could not be created', error)
-        this.publishError(playerError)
-        throw playerError
-      }
-      this.setState('ready')
-      if (this.shouldAutoplay) {
-        // AI modified: explicit playback surfaces autoplay rejection and preserves the loaded source.
-        await this.play()
-      }
+    if (this.pendingLoad?.shouldPlay) {
+      await this.playLoadedSource(loadRequestId)
     }
   }
 
@@ -577,36 +671,63 @@ export class AudioPlayer {
    * @throws {@link GAudioError} When loading fails or the browser rejects playback.
    */
   async play(): Promise<void> {
-    if (this.state === 'idle') {
-      await this.load()
-      if (this.shouldAutoplay) {
-        // AI modified: load() already owns the autoplay attempt for idle playback.
-        return
-      }
+    this.assertActive()
+    this.playbackIntentId += 1
+    if (this.pendingLoad && this.state !== 'error') {
+      this.pendingLoad.shouldPlay = true
+      return this.pendingLoad.completion
     }
+    if (!this.hasLoadedSource) {
+      return this.startLoad(true)
+    }
+    await this.playLoadedSource(this.loadRequestId)
+  }
 
+  private async playLoadedSource(loadRequestId: number): Promise<void> {
+    // AI modified: an engine may both emit and reject for the same playback attempt.
+    const previousErrorCount = this.publishedErrorCount
     try {
       await this.engine.play()
+      this.assertCurrentLoad(loadRequestId)
+      // A player can reclaim media keys even when play() on a playing element emits no new event.
+      if (!this.engine.isPaused()) {
+        this.mediaSession?.setPlaybackState('playing')
+      }
     }
     catch (error) {
+      this.assertCurrentLoad(loadRequestId)
       const playerError = error instanceof GAudioError
         ? error
         : new GAudioError('ENGINE_ERROR', 'Audio playback failed', error)
-      this.publishError(playerError)
+      if (playerError.code !== 'LOAD_ABORTED' && previousErrorCount === this.publishedErrorCount) {
+        this.publishError(playerError)
+      }
       throw playerError
     }
   }
 
   /** Pauses playback while retaining the current position and loaded source. */
   pause(): void {
+    this.assertActive()
+    this.playbackIntentId += 1
+    if (this.pendingLoad) {
+      this.pendingLoad.shouldPlay = false
+    }
     this.engine.pause()
   }
 
   /** Pauses playback and returns to `0` seconds while retaining the loaded source. */
   stop(): void {
+    this.assertActive()
+    this.playbackIntentId += 1
+    if (this.pendingLoad) {
+      // AI modified: stopping during a track switch also cancels its pending position restore.
+      this.cancelLoadPosition()
+      this.pendingLoad.shouldPlay = false
+    }
     this.engine.stop()
     // AI modified: ready means a source is loaded and can resume without another load.
-    this.setState(this.hasLoadedSource ? 'ready' : 'idle')
+    this.setState(this.hasLoadedSource ? 'ready' : this.pendingLoad ? 'loading' : 'idle')
     this.updateMediaSessionPosition()
   }
 
@@ -617,11 +738,11 @@ export class AudioPlayer {
    * @throws {RangeError} When `seconds` is negative or not finite.
    */
   async seek(seconds: number): Promise<void> {
+    this.assertActive()
     if (!Number.isFinite(seconds) || seconds < 0) {
       throw new RangeError('Seek position must be a finite number greater than or equal to 0')
     }
-    await this.engine.seek(seconds)
-    this.updateMediaSessionPosition()
+    await this.seekLoadedSource(seconds, 'seek')
   }
 
   /**
@@ -631,11 +752,30 @@ export class AudioPlayer {
    * @throws {RangeError} When `seconds` is negative or not finite.
    */
   async fastSeek(seconds: number): Promise<void> {
+    this.assertActive()
     if (!Number.isFinite(seconds) || seconds < 0) {
       throw new RangeError('Fast seek position must be a finite number greater than or equal to 0')
     }
-    await this.engine.fastSeek(seconds)
+    await this.seekLoadedSource(seconds, 'fastSeek')
+  }
+
+  private async seekLoadedSource(seconds: number, method: LoadPosition['method']): Promise<void> {
+    const pending = this.pendingLoad
+    if (pending && (!this.hasLoadedSource || pending.position)) {
+      this.cancelLoadPosition()
+      return new Promise<void>((resolve, reject) => {
+        pending.position = { seconds, method, resolve, reject }
+      })
+    }
+    await this.engine[method](seconds)
     this.updateMediaSessionPosition()
+  }
+
+  private cancelLoadPosition(): void {
+    if (this.pendingLoad?.position) {
+      this.pendingLoad.position.reject?.(new GAudioError('LOAD_ABORTED', 'The pending seek was superseded'))
+      this.pendingLoad.position = undefined
+    }
   }
 
   /**
@@ -649,6 +789,7 @@ export class AudioPlayer {
     eventName: EventName,
     handler: (payload: AudioPlayerEvents[EventName]) => void,
   ): () => void {
+    this.assertActive()
     return this.events.on(eventName, handler)
   }
 
@@ -663,6 +804,7 @@ export class AudioPlayer {
     eventName: EventName,
     handler: (payload: AudioPlayerEvents[EventName]) => void,
   ): () => void {
+    this.assertActive()
     return this.events.once(eventName, handler)
   }
 
@@ -682,14 +824,29 @@ export class AudioPlayer {
    * Create a new player instance before attempting further playback.
    */
   dispose(): void {
-    this.loadRequestId += 1
-    this.releaseAnalyzer()
-    this.mediaSession?.dispose()
-    this.engine.dispose()
-    this.events.clear()
-    this.source = undefined
-    this.hasLoadedSource = false
-    this.state = 'idle'
+    if (this.isDisposed) {
+      return
+    }
+    this.isDisposed = true
+    this.cancelLoad()
+    try {
+      this.releaseAnalyzer()
+    }
+    finally {
+      // AI modified: a failing application-owned analyzer must still release the playback engine.
+      this.mediaSession?.dispose()
+      for (const removeListener of this.removeEngineListeners.splice(0)) {
+        removeListener()
+      }
+      this.engine.dispose()
+      this.events.clear()
+      this.source = undefined
+      this.playlist = []
+      this.playlistIndex = -1
+      this.selectedAudioTrackId = undefined
+      this.hasLoadedSource = false
+      this.state = 'idle'
+    }
   }
 
   private playerAnalyzerOptions(
@@ -734,7 +891,8 @@ export class AudioPlayer {
       seek: seconds => this.seek(seconds),
       fastSeek: seconds => this.fastSeek(seconds),
       getCurrentTime: () => this.getCurrentTime(),
-      getDuration: () => this.getDuration(),
+      // AI modified: the old element may retain a finite duration while its replacement is loading.
+      getDuration: () => this.hasLoadedSource ? this.getDuration() : 0,
       getPlaybackRate: () => this.getPlaybackRate(),
     })
   }
@@ -753,8 +911,9 @@ export class AudioPlayer {
   }
 
   private releaseAnalyzer(): void {
-    this.analyzer?.dispose()
+    const analyzer = this.analyzer
     this.analyzer = undefined
+    analyzer?.dispose()
   }
 
   private connectEngineEvents(): void {
@@ -765,38 +924,52 @@ export class AudioPlayer {
         case 'timeupdate':
         case 'durationchange':
         case 'ratechange':
-          this.engine.on(eventName, (payload) => {
+          this.removeEngineListeners.push(this.engine.on(eventName, (payload) => {
             this.updateMediaSessionPosition()
             this.events.emit(eventName, payload)
-          })
+          }))
           break
         case 'playing':
-          this.engine.on(eventName, (payload) => {
+          this.removeEngineListeners.push(this.engine.on(eventName, (payload) => {
             this.setState('playing')
             this.events.emit(eventName, payload)
-          })
+          }))
           break
         case 'pause':
-          this.engine.on(eventName, (payload) => {
+          this.removeEngineListeners.push(this.engine.on(eventName, (payload) => {
             this.setState('paused')
             this.events.emit(eventName, payload)
-          })
+          }))
           break
         case 'waiting':
-          this.engine.on(eventName, (payload) => {
+          this.removeEngineListeners.push(this.engine.on(eventName, (payload) => {
             this.setState('buffering')
             this.events.emit(eventName, payload)
-          })
+          }))
           break
         case 'ended':
-          this.engine.on(eventName, (payload) => {
+          this.removeEngineListeners.push(this.engine.on(eventName, (payload) => {
+            // AI modified: explicit controls in ended listeners take precedence over continuation.
+            const endedRequestId = this.loadRequestId
+            const playbackIntentId = this.playbackIntentId
             this.setState('ended')
             this.events.emit(eventName, payload)
-            this.continuePlaylistAfterEnded()
-          })
+            if (endedRequestId === this.loadRequestId && playbackIntentId === this.playbackIntentId) {
+              this.continuePlaylistAfterEnded()
+            }
+          }))
           break
         case 'error':
-          this.engine.on(eventName, error => this.publishError(error))
+          this.removeEngineListeners.push(this.engine.on(eventName, (error) => {
+            // AI modified: the load promise reports candidate failures after fallback sources are exhausted.
+            if (this.rejectCandidate) {
+              this.rejectCandidate(error)
+            }
+            else if (error.code !== 'LOAD_ABORTED') {
+              this.hasLoadedSource = false
+              this.publishError(error)
+            }
+          }))
           break
         default:
           this.forwardEngineEvent(eventName)
@@ -805,15 +978,37 @@ export class AudioPlayer {
   }
 
   private forwardEngineEvent<EventName extends keyof AudioEngineEvents>(eventName: EventName): void {
-    this.engine.on(eventName, payload => this.events.emit(eventName, payload as AudioPlayerEvents[EventName]))
+    this.removeEngineListeners.push(this.engine.on(eventName, payload => this.events.emit(eventName, payload as AudioPlayerEvents[EventName])))
   }
 
   private publishError(error: GAudioError): void {
+    this.publishedErrorCount += 1
     this.setState('error')
     this.events.emit('error', error)
   }
 
-  private async loadCurrentSource(): Promise<void> {
+  private assertActive(): void {
+    if (this.isDisposed) {
+      throw new GAudioError('SOURCE_UNAVAILABLE', 'Audio player has been disposed')
+    }
+  }
+
+  private assertCurrentLoad(loadRequestId: number): void {
+    if (loadRequestId !== this.loadRequestId) {
+      throw new GAudioError('LOAD_ABORTED', 'Audio load was superseded')
+    }
+  }
+
+  private cancelLoad(): void {
+    this.loadRequestId += 1
+    this.rejectCandidate?.(new GAudioError('LOAD_ABORTED', 'Audio load was superseded'))
+    this.rejectCandidate = undefined
+    this.cancelLoadPosition()
+    this.pendingLoad = undefined
+  }
+
+  private async loadCurrentSource(loadRequestId: number): Promise<void> {
+    this.assertCurrentLoad(loadRequestId)
     const sources = this.playlistSourceCandidates()
     let loadError: unknown
 
@@ -821,15 +1016,27 @@ export class AudioPlayer {
       this.source = source
 
       try {
-        await this.engine.load(source)
+        // AI modified: custom engines may report a failure through either channel or finish after cancellation.
+        await new Promise<void>((resolve, reject) => {
+          this.rejectCandidate = reject
+          this.engine.load(source).then(resolve, reject)
+        })
         return
       }
       catch (error) {
+        this.assertCurrentLoad(loadRequestId)
         if (error instanceof GAudioError && error.code === 'LOAD_ABORTED') {
           throw error
         }
 
         loadError = error
+        this.engine.unload()
+        this.assertCurrentLoad(loadRequestId)
+      }
+      finally {
+        if (loadRequestId === this.loadRequestId) {
+          this.rejectCandidate = undefined
+        }
       }
     }
 
@@ -895,9 +1102,49 @@ export class AudioPlayer {
   }
 
   private continuePlaylistAfterEnded(): void {
-    void this.next({ autoplay: true }).catch(() => {
+    // AI modified: manual navigation stays bounded; only end-of-track handling wraps or repeats.
+    if (this.isDisposed || !this.autoAdvance || this.playlistIndex < 0) {
+      return
+    }
+    if (this.repeatMode === 'one') {
+      void this.replayCurrentTrack(this.loadRequestId).catch(() => {})
+      return
+    }
+    const next = this.repeatMode === 'all' && this.playlistIndex === this.playlist.length - 1
+      ? this.selectPlaylistTrack(0, { autoplay: true })
+      : this.next({ autoplay: true })
+    void next.catch(() => {
       // AI modified: load() already emits the terminal error; suppress the background promise.
     })
+  }
+
+  private async replayCurrentTrack(loadRequestId: number): Promise<void> {
+    if (!this.hasLoadedSource) {
+      await this.startLoad(true, 0)
+      return
+    }
+    const playbackIntentId = this.playbackIntentId
+    const previousErrorCount = this.publishedErrorCount
+    try {
+      // AI modified: repeat-one reuses the loaded source and analyzer instead of triggering a full reload.
+      await this.seek(0)
+    }
+    catch (error) {
+      if (this.isDisposed || loadRequestId !== this.loadRequestId) {
+        return
+      }
+      const playerError = error instanceof GAudioError
+        ? error
+        : new GAudioError('ENGINE_ERROR', 'Audio replay failed', error)
+      if (playerError.code !== 'LOAD_ABORTED' && previousErrorCount === this.publishedErrorCount) {
+        this.publishError(playerError)
+      }
+      throw playerError
+    }
+    if (this.isDisposed || loadRequestId !== this.loadRequestId || playbackIntentId !== this.playbackIntentId || !this.autoAdvance || this.repeatMode !== 'one') {
+      return
+    }
+    await this.playLoadedSource(loadRequestId)
   }
 
   private setState(state: PlaybackState): void {

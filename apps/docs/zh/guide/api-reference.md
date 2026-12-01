@@ -110,6 +110,8 @@ await player.selectAudioTrack('en')
 | `setVolume(volume)` / `getVolume()` | `void` / `number` | `0` 到 `1` 的线性音量；非法值抛 `RangeError`。 |
 | `setMuted(value)` / `isMuted()` | `void` / `boolean` | 输出静音状态。 |
 | `setLoop(value)` / `isLooping()` | `void` / `boolean` | 非直播循环播放。 |
+| `setAutoAdvance(value)` / `getAutoAdvance()` | `void` / `boolean` | 运行期切换曲目结束后是否自动继续播放列表，无需重新加载。 |
+| `setRepeatMode(mode)` / `getRepeatMode()` | `void` / `AudioPlaylistRepeatMode` | 运行期切换播放列表重复模式（`'off'`、`'one'`、`'all'`）。 |
 | `setPlaybackRate(rate)` / `getPlaybackRate()` | `void` / `number` | 播放速度，必须大于 `0`。 |
 | `setPreservesPitch(value)` / `getPreservesPitch()` | `void` / `boolean` | 浏览器音高保持设置。 |
 
@@ -285,7 +287,7 @@ Payload 类型：
 
 | 类型或值 | 用途 |
 | --- | --- |
-| `AdaptivePlaybackPreset` | `FastStart`、`Balanced`、`Stable` 三种音频 VOD profile。 |
+| `AdaptivePlaybackPreset` | 字符串联合类型 `'fast-start' \| 'balanced' \| 'stable'`，命名常量通过 `AdaptivePlaybackPresets` 导出。 |
 | `AdaptiveContentType` | 自适应 adapter 的 `'vod'`、`'long-form'` 或 `'live'` 内容类型调优。 |
 | `AdaptiveAudioProtocol` | `'hls' \| 'dash'`。 |
 | `AdaptivePlaybackImplementation` | `'native' \| 'hls.js' \| 'dash.js'`。 |

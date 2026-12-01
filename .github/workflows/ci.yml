@@ -11,25 +11,7 @@ permissions:
 
 jobs:
   node-compatibility:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      # AI modified: keep pnpm version sourced only from packageManager.
-      - uses: pnpm/action-setup@v6
-        with:
-          run_install: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 18
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      # AI modified: verify the published package against the declared minimum Node runtime.
-      - run: pnpm --filter gaudio run typecheck
-      - run: pnpm --filter gaudio run test
-      - run: pnpm --filter gaudio run build
-      - run: pnpm --filter gaudio run pack:dry-run
+    uses: ./.github/workflows/node-compatibility.yml
 
   verify:
     runs-on: ubuntu-latest

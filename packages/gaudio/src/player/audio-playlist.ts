@@ -33,8 +33,15 @@ export interface AudioPlaylistTrack {
   readonly defaultAudioTrackId?: string
 }
 
+/** Controls how playlist playback behaves when a track ends. */
+export type AudioPlaylistRepeatMode = 'off' | 'one' | 'all'
+
 /** Controls which track becomes active when a playlist is assigned. */
 export interface AudioPlaylistOptions {
+  /** Automatically play another track on ended. Defaults to true. */
+  readonly autoAdvance?: boolean
+  /** End-of-track behavior while autoAdvance is enabled. Defaults to off. */
+  readonly repeatMode?: AudioPlaylistRepeatMode
   /**
    * Zero-based track index to select immediately.
    *
@@ -48,7 +55,7 @@ export interface AudioPlaylistNavigationOptions {
   /**
    * Whether the selected track should begin playback after loading.
    *
-   * @defaultValue `false`
+   * @defaultValue The player's autoplay setting (`false` by default).
    */
   readonly autoplay?: boolean
 }

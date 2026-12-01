@@ -3,6 +3,7 @@ import { fileURLToPath, URL } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vitepress'
 
+// AI modified: the docs workspace includes this path in Turbo's cache key for deployment-specific assets.
 const configuredDocsBase = process.env.DOCS_BASE ?? '/gaudio/'
 const docsBase = configuredDocsBase.endsWith('/') ? configuredDocsBase : `${configuredDocsBase}/`
 
@@ -21,6 +22,8 @@ export default defineConfig({
   ],
   lastUpdated: true,
   vite: {
+    // AI modified: discovering a lazy runtime during playback makes Vite reload the demo page.
+    optimizeDeps: { include: ['hls.js', 'dashjs'] },
     // AI modified: Tailwind uses Vite 8 plugin types while VitePress bundles Vite 5.
     plugins: [tailwindcss() as never],
     resolve: {
@@ -32,18 +35,8 @@ export default defineConfig({
       // AI modified: adaptive vendor chunks are client-only and intentionally exceed Vite's default threshold.
       chunkSizeWarningLimit: 1000,
       rollupOptions: {
-        output: {
-          // AI modified: keep optional adaptive vendors out of the shared demo component chunk.
-          manualChunks(moduleId) {
-            if (moduleId.includes('/dashjs/')) {
-              return 'dash'
-            }
-
-            if (moduleId.includes('/hls.js/')) {
-              return 'hls'
-            }
-          },
-        },
+        // AI modified: the demo supplies the installed browser ESM files as Vite assets.
+        external: ['hls.js', 'dashjs'],
       },
     },
   },

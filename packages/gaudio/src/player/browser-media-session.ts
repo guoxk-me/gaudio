@@ -71,10 +71,14 @@ type BrowserMediaSessionGlobal = typeof globalThis & {
   MediaMetadata?: typeof MediaMetadata
 }
 
+const owners = new WeakMap<MediaSession, BrowserMediaSession>()
+
 /** Browser Media Session adapter used by AudioPlayer. */
 export class BrowserMediaSession {
   private readonly context: BrowserMediaSessionContext
-  private readonly mediaSession?: MediaSession
+  private mediaSession?: MediaSession
+  private hasPosition = false
+  private metadata?: AudioMediaSessionMetadata
   private readonly mediaMetadata?: typeof MediaMetadata
   private readonly seekOffset: number
 
@@ -92,13 +96,37 @@ export class BrowserMediaSession {
       return
     }
 
-    // AI modified: Media Session action handlers are optional browser integrations around existing player controls.
+    this.metadata = options.metadata
+    // AI modified: keep initial system controls for a lone player; idle peers wait for actual playback.
+    if (!owners.has(this.mediaSession)) {
+      this.takeOwnership()
+    }
+  }
+
+  private takeOwnership(): void {
+    if (!this.mediaSession || owners.get(this.mediaSession) === this) {
+      return
+    }
+    owners.set(this.mediaSession, this)
     this.attachActionHandlers()
-    this.setMetadata(options.metadata)
+    this.setMetadata(this.metadata)
+    this.clearPosition()
+    this.setPositionState()
+  }
+
+  private clearPosition(): void {
+    try {
+      this.mediaSession?.setPositionState?.()
+      this.hasPosition = false
+    }
+    catch {
+      // Some browsers do not implement clearing position state.
+    }
   }
 
   setMetadata(metadata: AudioMediaSessionMetadata | undefined): void {
-    if (!this.mediaSession) {
+    this.metadata = metadata
+    if (!this.mediaSession || owners.get(this.mediaSession) !== this) {
       return
     }
 
@@ -132,6 +160,12 @@ export class BrowserMediaSession {
     }
 
     if (state === 'playing') {
+      this.takeOwnership()
+    }
+    if (owners.get(this.mediaSession) !== this) {
+      return
+    }
+    if (state === 'playing') {
       this.mediaSession.playbackState = 'playing'
       return
     }
@@ -142,12 +176,16 @@ export class BrowserMediaSession {
   }
 
   setPositionState(): void {
-    if (!this.mediaSession?.setPositionState) {
+    if (!this.mediaSession?.setPositionState || owners.get(this.mediaSession) !== this) {
       return
     }
 
     const duration = this.context.getDuration()
     if (!Number.isFinite(duration) || duration <= 0) {
+      // AI modified: clearing a playlist or switching to a live source invalidates its old seek bar.
+      if (this.hasPosition) {
+        this.clearPosition()
+      }
       return
     }
 
@@ -163,6 +201,7 @@ export class BrowserMediaSession {
         playbackRate: Number.isFinite(playbackRate) && playbackRate > 0 ? playbackRate : 1,
         position,
       })
+      this.hasPosition = true
     }
     catch {
       // Unsupported or inconsistent position state should not break playback.
@@ -174,12 +213,19 @@ export class BrowserMediaSession {
       return
     }
 
+    if (owners.get(this.mediaSession) !== this) {
+      this.mediaSession = undefined
+      return
+    }
+    this.clearPosition()
     for (const action of mediaSessionActions) {
       this.setActionHandler(action, null)
     }
 
     this.mediaSession.metadata = null
     this.mediaSession.playbackState = 'none'
+    owners.delete(this.mediaSession)
+    this.mediaSession = undefined
   }
 
   private attachActionHandlers(): void {

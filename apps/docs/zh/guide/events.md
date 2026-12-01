@@ -100,6 +100,7 @@ player.on('ratechange', ({ playbackRate }) => {
 | --- | --- | --- |
 | `adaptivechange` | `AdaptivePlaybackInfo` | Source 激活 HLS 或 DASH，并选择 `native`、`hls.js` 或 `dash.js`。 |
 | `manifestloaded` | `AdaptiveManifestUpdate` | Vendor manifest 加载完成并暴露 variants。 |
+| `variantschange` | `readonly AdaptiveVariant[]` | 清单加载完成后，可选码率列表发生变化。 |
 | `variantchange` | `AdaptiveVariantUpdate` | 初始选择或自动 ABR 选择切换 variant。 |
 | `segmentloadstart` | `AdaptiveSegmentUpdate` | Vendor 暴露的媒体分段请求开始。 |
 | `segmentloaded` | `AdaptiveSegmentUpdate` | Vendor 暴露的媒体分段请求完成。 |

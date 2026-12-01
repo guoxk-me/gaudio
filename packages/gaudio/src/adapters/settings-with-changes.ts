@@ -14,13 +14,19 @@ function mergeSettingRecords(
 ): Record<string, unknown> {
   const mergedSettings: Record<string, unknown> = { ...currentSettings }
   for (const [settingName, settingChange] of Object.entries(settingChanges)) {
-    const currentSetting = mergedSettings[settingName]
-    // AI modified: plain setting branches are copied recursively to avoid leaking mutable config references.
-    mergedSettings[settingName] = isMergeableSettingRecord(settingChange)
-      ? mergeSettingRecords(isMergeableSettingRecord(currentSetting) ? currentSetting : {}, settingChange)
-      : settingChange
+    mergedSettings[settingName] = applySettingChange(mergedSettings[settingName], settingChange)
   }
   return mergedSettings
+}
+
+function applySettingChange(currentSetting: unknown, settingChange: unknown): unknown {
+  // AI modified: arrays replace earlier settings and own their contents; vendor callbacks and instances retain identity.
+  if (Array.isArray(settingChange)) {
+    return settingChange.map((entry: unknown) => applySettingChange(undefined, entry))
+  }
+  return isMergeableSettingRecord(settingChange)
+    ? mergeSettingRecords(isMergeableSettingRecord(currentSetting) ? currentSetting : {}, settingChange)
+    : settingChange
 }
 
 function isMergeableSettingRecord(setting: unknown): setting is Record<string, unknown> {

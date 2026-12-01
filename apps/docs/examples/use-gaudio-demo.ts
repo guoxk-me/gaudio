@@ -2,9 +2,11 @@ import type { AdaptiveVariant, AudioAnalyzer, AudioProtocol, AudioSource, AudioS
 import type { DashAudioAdapter } from 'gaudio/dash'
 import type { HlsAudioAdapter } from 'gaudio/hls'
 import type { DemoFormatGroup, DemoTrack } from './demo-samples'
-import { AdaptivePlaybackPreset, AudioPlayer, BlobAudioSource, EventEmitter, GAudioError, HttpAudioSource } from 'gaudio'
+import dashRuntimeUrl from 'dashjs?url'
+import { AdaptivePlaybackPresets, AudioPlayer, BlobAudioSource, EventEmitter, GAudioError, HttpAudioSource } from 'gaudio'
 import { createDashAdapter } from 'gaudio/dash'
 import { createHlsAdapter } from 'gaudio/hls'
+import hlsRuntimeUrl from 'hls.js?url'
 import { computed, onMounted, onUnmounted, shallowRef } from 'vue'
 import {
   defaultDemoFormatFolder,
@@ -95,8 +97,19 @@ export function useGaudioDemo() {
   const activeFormatFolder = shallowRef(defaultDemoFormatFolder)
   const activeTrackId = shallowRef(defaultDemoTrackId)
   const sourceUrl = shallowRef(defaultDemoSampleUrl)
-  const protocolOverride = shallowRef<ProtocolOverride>('auto')
+  const activeSourceUrl = shallowRef(defaultDemoSampleUrl)
   const sourceMode = shallowRef<DemoSourceMode>('url-string')
+  const objectSourceProtocol = shallowRef<ProtocolOverride>('auto')
+  const protocolOverride = computed<ProtocolOverride>({
+    get: () => sourceMode.value === 'url-string' ? 'auto' : objectSourceProtocol.value,
+    set(protocol) {
+      // AI modified: an explicit protocol needs a source object because a URL string carries no routing hint.
+      if (sourceMode.value === 'url-string' && protocol !== 'auto') {
+        sourceMode.value = 'source-description'
+      }
+      objectSourceProtocol.value = protocol
+    },
+  })
   const playerState = shallowRef('idle')
   const adaptiveImplementationLabel = shallowRef('media element')
   const adaptiveVariantLabel = shallowRef('automatic')
@@ -147,6 +160,7 @@ export function useGaudioDemo() {
     activeFormatGroup.value.extension,
   ))
   const activeCoverThumbUrl = computed(() => demoCoverThumbUrl(activeTrack.value.coverThumb))
+  const isCatalogSource = computed(() => activeSourceUrl.value === activeSamplePath.value)
   const activeCoverArtUrl = computed(() => demoCoverArtUrl(activeTrack.value.coverFile))
   const adaptiveQualityChoices = computed<AdaptiveQualityChoice[]>(() => [
     { id: automaticQualitySelection, label: 'Automatic ABR' },
@@ -201,7 +215,7 @@ export function useGaudioDemo() {
     const dashSettings = dashAdapter.getSettings()
 
     adapterDiagnosticRows.value = [
-      { label: 'AdaptivePlaybackPreset', value: AdaptivePlaybackPreset.Balanced },
+      { label: 'AdaptivePlaybackPreset', value: AdaptivePlaybackPresets.Balanced },
       { label: 'HLS supported', value: String(hlsAdapter.isSupported()) },
       { label: 'HLS implementation', value: hlsAdapter.implementation ?? 'inactive' },
       { label: 'HLS maxBufferLength', value: String(hlsConfig.maxBufferLength ?? 'preset') },
@@ -241,13 +255,31 @@ export function useGaudioDemo() {
     adaptiveQualityControlLabel.value = controlLabel
   }
 
+  function syncAdaptiveQuality(): void {
+    // A vendor fallback can release a manual lock without another click in the demo.
+    const selection = player.getAdaptiveQualitySelection()
+    adaptiveQualitySelection.value = selection
+    const manualVariant = adaptiveVariants.value.find(variant => variant.id === selection)
+    if (manualVariant) {
+      adaptiveQualityControlLabel.value = `manual ${variantChoiceLabel(manualVariant)}`
+    }
+    else if (adaptiveImplementationLabel.value.includes('/ native')) {
+      adaptiveQualityControlLabel.value = 'native HLS uses browser ABR'
+    }
+    else {
+      adaptiveQualityControlLabel.value = adaptiveVariants.value.length ? 'automatic ABR; manual variants available' : 'automatic ABR'
+    }
+  }
+
   // AI modified: expose every public source input shape through one demo selector.
-  async function audioSourceForLoad(): Promise<string | AudioSourceDescription | AudioSource> {
+  async function audioSourceForLoad(url: string): Promise<string | AudioSourceDescription | AudioSource> {
     const protocol = sourceProtocol(protocolOverride.value)
+    // A catalog MIME hint only describes the sample it came from.
+    const mimeType = url === activeSamplePath.value ? activeFormatGroup.value.mimeType : undefined
     const sourceDescription: AudioSourceDescription = {
-      url: sourceUrl.value,
+      url,
       protocol,
-      mimeType: activeFormatGroup.value.mimeType,
+      mimeType,
     }
 
     switch (sourceMode.value) {
@@ -256,24 +288,25 @@ export function useGaudioDemo() {
       case 'http-source':
         return new HttpAudioSource(sourceDescription)
       case 'blob-source': {
-        const response = await fetch(sourceUrl.value)
+        const response = await fetch(url)
+        if (!response.ok) {
+          throw new Error(`Audio request failed (HTTP ${response.status})`)
+        }
         const sourceBlob = await response.blob()
 
         return new BlobAudioSource(sourceBlob, {
           protocol,
-          mimeType: sourceBlob.type || activeFormatGroup.value.mimeType,
+          mimeType: sourceBlob.type || mimeType,
         })
       }
       case 'custom-source':
         return {
           kind: 'url',
-          url: sourceUrl.value,
-          protocol,
-          mimeType: activeFormatGroup.value.mimeType,
+          ...sourceDescription,
           open: async () => {
             customSourceOpenCount.value += 1
             updateSourceLifecycle()
-            return { url: sourceUrl.value }
+            return { url }
           },
           close: async () => {
             customSourceCloseCount.value += 1
@@ -281,7 +314,7 @@ export function useGaudioDemo() {
           },
         }
       case 'url-string':
-        return sourceUrl.value
+        return url
     }
   }
 
@@ -303,6 +336,16 @@ export function useGaudioDemo() {
     // AI modified: reflect native media lifecycle events through the stable AudioPlayer API.
     activePlayer.on('statechange', (state) => {
       playerState.value = state
+      // Clear the previous manifest even when a playlist fallback finishes on ordinary media.
+      if (state === 'loading' || (state === 'ready' && !activePlayer.getActiveAdaptivePlayback())) {
+        adaptiveImplementationLabel.value = 'media element'
+        adaptiveVariantLabel.value = 'automatic'
+        adaptiveBitrateLabel.value = 'unknown'
+        manifestVariantLabel.value = 'none'
+        segmentLabel.value = 'none'
+        resetAdaptiveQualityControls()
+        updateAdapterDiagnostics()
+      }
       addEvent(`statechange: ${state}`)
     })
 
@@ -367,18 +410,21 @@ export function useGaudioDemo() {
       updateAdapterDiagnostics()
       addEvent(`adaptivechange: ${protocol} / ${implementation}`)
     })
-    activePlayer.on('manifestloaded', ({ variants }) => {
+    function updateVariants(variants: readonly AdaptiveVariant[]): void {
       adaptiveVariants.value = variants
+      syncAdaptiveQuality()
       manifestVariantLabel.value = variants.length === 0
         ? 'no variants'
         : variants.map(variant => bitrateForDisplay(variant.bitrate)).join(', ')
-      adaptiveQualityControlLabel.value = variants.length === 0
-        ? 'no selectable variants'
-        : 'automatic ABR; manual variants available'
       updateAdapterDiagnostics()
+    }
+    activePlayer.on('variantschange', updateVariants)
+    activePlayer.on('manifestloaded', ({ variants }) => {
+      updateVariants(variants)
       addEvent(`manifestloaded: ${variants.length} variants`)
     })
     activePlayer.on('variantchange', ({ variantId, bitrate }) => {
+      syncAdaptiveQuality()
       adaptiveVariantLabel.value = variantId ?? 'automatic'
       adaptiveBitrateLabel.value = bitrateForDisplay(bitrate)
       updateAdapterDiagnostics()
@@ -393,6 +439,7 @@ export function useGaudioDemo() {
     })
     activePlayer.on('streamerror', ({ category, isFatal }) => {
       segmentLabel.value = `${isFatal ? 'fatal' : 'recoverable'} ${category} error`
+      syncAdaptiveQuality()
       updateAdapterDiagnostics()
       addEvent(`streamerror: ${category} / fatal ${isFatal}`)
     })
@@ -403,45 +450,45 @@ export function useGaudioDemo() {
     activePlayer.on('error', error => addEvent(`error: ${error.code}`))
   }
 
-  async function applyActiveSample(): Promise<void> {
-    const formatGroup = activeFormatGroup.value
+  async function loadDemoSource(source: string | AudioSourceDescription | AudioSource, url: string): Promise<void> {
+    activeSourceUrl.value = url
     const track = activeTrack.value
-    sourceUrl.value = demoSampleUrl(formatGroup.folder, track.id, formatGroup.extension)
+    player.setMediaSessionMetadata(isCatalogSource.value
+      ? {
+          title: track.title,
+          artist: track.artist,
+          album: 'GAudio demo',
+          artwork: [
+            {
+              src: demoCoverArtUrl(track.coverFile),
+              sizes: '512x512',
+              type: 'image/png',
+            },
+          ],
+        }
+      : undefined)
+    player.setSource(source)
+    await player.load()
+    updateMediaStatus()
+    updateBrowserSupport()
+    updateAdapterDiagnostics()
+    updatePlaylistStatus()
+    updateMediaSessionStatus()
+  }
+
+  async function applyActiveSample(): Promise<void> {
+    const url = activeSamplePath.value
+    sourceUrl.value = url
     protocolOverride.value = 'auto'
     sourceMode.value = 'url-string'
-    adaptiveImplementationLabel.value = 'media element'
-    adaptiveVariantLabel.value = 'automatic'
-    adaptiveBitrateLabel.value = 'unknown'
-    manifestVariantLabel.value = 'none'
-    segmentLabel.value = 'none'
-    resetAdaptiveQualityControls()
-
     await withBusyControls(async () => {
-      player.setMediaSessionMetadata({
-        title: track.title,
-        artist: track.artist,
-        album: 'GAudio demo',
-        artwork: [
-          {
-            src: demoCoverArtUrl(track.coverFile),
-            sizes: '512x512',
-            type: 'image/png',
-          },
-        ],
-      })
-      player.setSource(sourceUrl.value)
-      await player.load()
-      updateMediaStatus()
-      updateBrowserSupport()
-      updateAdapterDiagnostics()
-      updatePlaylistStatus()
-      updateMediaSessionStatus()
-      addEvent(`loaded: ${formatGroup.label} / ${track.title}`)
+      await loadDemoSource(url, url)
+      addEvent(`loaded: ${activeSampleLabel.value}`)
     })
   }
 
   async function selectTrack(track: DemoTrack): Promise<void> {
-    if (activeTrackId.value === track.id) {
+    if (isActiveTrack(track.id)) {
       return
     }
 
@@ -450,7 +497,7 @@ export function useGaudioDemo() {
   }
 
   async function selectFormat(formatGroup: DemoFormatGroup): Promise<void> {
-    if (activeFormatFolder.value === formatGroup.folder) {
+    if (isActiveFormat(formatGroup.folder)) {
       return
     }
 
@@ -474,23 +521,18 @@ export function useGaudioDemo() {
 
   async function loadSource(): Promise<void> {
     await withBusyControls(async () => {
-      player.setSource(await audioSourceForLoad())
-      await player.load()
-      updateMediaStatus()
-      updateBrowserSupport()
-      updateAdapterDiagnostics()
-      updatePlaylistStatus()
-      updateMediaSessionStatus()
+      const url = sourceUrl.value
+      await loadDemoSource(await audioSourceForLoad(url), url)
       addEvent(`loaded source via ${sourceMode.value}`)
     })
   }
 
   function isActiveTrack(trackId: string): boolean {
-    return activeTrackId.value === trackId
+    return isCatalogSource.value && activeTrackId.value === trackId
   }
 
   function isActiveFormat(formatFolder: string): boolean {
-    return activeFormatFolder.value === formatFolder
+    return isCatalogSource.value && activeFormatFolder.value === formatFolder
   }
 
   async function play(): Promise<void> {
@@ -590,34 +632,15 @@ export function useGaudioDemo() {
     })
   }
 
-  async function restoreAutomaticAdaptiveQuality(): Promise<void> {
-    await player.setAdaptiveQuality('auto')
-    adaptiveQualityControlLabel.value = adaptiveImplementationLabel.value.includes('/ native')
-      ? 'native HLS uses browser ABR'
-      : 'automatic ABR'
-    updateAdapterDiagnostics()
-    addEvent(`quality: ${adaptiveQualityControlLabel.value}`)
-  }
-
   async function applyAdaptiveQualitySelection(): Promise<void> {
     await withBusyControls(async () => {
-      if (adaptiveQualitySelection.value === automaticQualitySelection) {
-        await restoreAutomaticAdaptiveQuality()
-        return
+      try {
+        await player.setAdaptiveQuality(adaptiveQualitySelection.value)
       }
-
-      const selectedVariant = adaptiveVariants.value.find(variant => variant.id === adaptiveQualitySelection.value)
-
-      if (!selectedVariant) {
-        adaptiveQualityControlLabel.value = 'selected variant unavailable'
-        addEvent(`quality: ${adaptiveQualityControlLabel.value}`)
-        return
+      finally {
+        syncAdaptiveQuality()
+        updateAdapterDiagnostics()
       }
-
-      // AI modified: manual quality now goes through the protocol-neutral AudioPlayer API.
-      await player.setAdaptiveQuality(selectedVariant.id)
-      adaptiveQualityControlLabel.value = `manual ${variantChoiceLabel(selectedVariant)}`
-      updateAdapterDiagnostics()
       addEvent(`quality: ${adaptiveQualityControlLabel.value}`)
     })
   }
@@ -665,6 +688,7 @@ export function useGaudioDemo() {
 
     await withBusyControls(async () => {
       // AI modified: exercise playlist, fallback, alternate audio track, and media session APIs in one visible preview.
+      activeSourceUrl.value = primarySource
       player.setPlaylist([
         {
           source: primarySource,
@@ -702,12 +726,19 @@ export function useGaudioDemo() {
   }
 
   onMounted(async () => {
+    // AI modified: these unsigned assets belong to the demo. A fresh fragment retries a failed module
+    // without changing the HTTP request or the page's import map.
+    const runtimeUrl = (url: string, attempt: number): string => attempt ? `${url}#retry-${attempt}` : url
     hlsAdapter = createHlsAdapter({
+      loadRuntime: attempt => import(/* @vite-ignore */ runtimeUrl(hlsRuntimeUrl, attempt)),
       // AI modified: prefer hls.js in the demo so HLS variants can be inspected and selected manually.
       playbackStrategy: 'hls-first',
-      preset: AdaptivePlaybackPreset.Balanced,
+      preset: AdaptivePlaybackPresets.Balanced,
     })
-    dashAdapter = createDashAdapter({ preset: AdaptivePlaybackPreset.Balanced })
+    dashAdapter = createDashAdapter({
+      loadRuntime: attempt => import(/* @vite-ignore */ runtimeUrl(dashRuntimeUrl, attempt)),
+      preset: AdaptivePlaybackPresets.Balanced,
+    })
     // AI modified: create the player after mount because VitePress renders examples during SSR.
     player = new AudioPlayer({
       source: defaultDemoSampleUrl,
@@ -743,7 +774,7 @@ export function useGaudioDemo() {
   })
 
   onUnmounted(() => {
-    player.dispose()
+    player?.dispose()
   })
 
   return {
@@ -756,7 +787,8 @@ export function useGaudioDemo() {
     activeFormatFolder,
     activeFormatGroup,
     activeSampleLabel,
-    activeSamplePath,
+    activeSourceUrl,
+    isCatalogSource,
     activeCoverThumbUrl,
     activeCoverArtUrl,
     playerState,

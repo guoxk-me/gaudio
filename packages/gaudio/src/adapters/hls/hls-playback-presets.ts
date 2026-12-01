@@ -1,7 +1,8 @@
-import { AdaptivePlaybackPreset } from '../adaptive-audio-types'
+import type { AdaptivePlaybackPreset } from '../adaptive-audio-types'
+import { AdaptivePlaybackPresets } from '../adaptive-audio-types'
 
 const hlsPresetChanges: Record<AdaptivePlaybackPreset, object> = {
-  [AdaptivePlaybackPreset.FastStart]: {
+  [AdaptivePlaybackPresets.FastStart]: {
     maxBufferLength: 12,
     maxMaxBufferLength: 30,
     backBufferLength: 15,
@@ -44,8 +45,8 @@ const hlsPresetChanges: Record<AdaptivePlaybackPreset, object> = {
       },
     },
   },
-  [AdaptivePlaybackPreset.Balanced]: {},
-  [AdaptivePlaybackPreset.Stable]: {
+  [AdaptivePlaybackPresets.Balanced]: {},
+  [AdaptivePlaybackPresets.Stable]: {
     maxBufferLength: 60,
     maxMaxBufferLength: 180,
     backBufferLength: 60,

@@ -1,17 +1,19 @@
 // @env browser
 
-import type { MediaPlayerClass, MediaPlayerEvents, MediaPlayerSettingClass } from 'dashjs'
+import type { MediaPlayerClass, MediaPlayerErrors, MediaPlayerEvents, MediaPlayerSettingClass } from 'dashjs'
 import type { AudioEngine } from '../../engine/audio-engine'
 import type { AudioEngineAdapter } from '../../engine/audio-engine-adapter'
-import type { AdaptiveContentType } from '../adaptive-audio-types'
+import type { AdaptiveContentType, AdaptivePlaybackPreset } from '../adaptive-audio-types'
 import { GAudioError } from '../../errors/errors'
-import { AdaptivePlaybackPreset } from '../adaptive-audio-types'
+import { AdaptivePlaybackPresets } from '../adaptive-audio-types'
 import { settingsWithChanges } from '../settings-with-changes'
 import { DashAudioEngine } from './dash-audio-engine'
 import { dashSettingsForPlayback } from './dash-playback-settings'
 
 /** Configures an adapter created by {@link createDashAdapter}. */
 export interface DashAdapterOptions {
+  /** Optional runtime module loader. Attempt numbers start at zero and increase after failures. */
+  loadRuntime?: (attempt: number) => Promise<typeof import('dashjs')>
   /**
    * Content shape used to tune buffering, live latency, and retry behavior.
    *
@@ -21,7 +23,7 @@ export interface DashAdapterOptions {
   /**
    * Audio configuration profile applied before content type tuning and explicit `settings` overrides.
    *
-   * @defaultValue {@link AdaptivePlaybackPreset.Balanced}
+   * @defaultValue {@link AdaptivePlaybackPresets.Balanced}
    */
   preset?: AdaptivePlaybackPreset
   /** Initial dash.js settings applied when a DASH engine is created. */
@@ -48,9 +50,10 @@ interface DashAdapterDependencies {
   isDashSupported: () => boolean
 }
 
-interface DashRuntime {
+export interface DashRuntime {
   createDashPlayer: () => MediaPlayerClass
   events: MediaPlayerEvents
+  errors: MediaPlayerErrors
 }
 
 export class DashAudioAdapterImpl implements DashAudioAdapter {
@@ -60,12 +63,13 @@ export class DashAudioAdapterImpl implements DashAudioAdapter {
   private readonly dependencies: DashAdapterDependencies
   private settings: MediaPlayerSettingClass
   private activeEngine?: DashAudioEngine
+  private creationId = 0
 
   constructor(options: DashAdapterOptions = {}, dependencies: DashAdapterDependencies) {
     // AI modified: clone settings because dash.js mutates nested configuration objects internally.
     this.settings = structuredClone(settingsWithChanges(
       dashSettingsForPlayback(
-        options.preset ?? AdaptivePlaybackPreset.Balanced,
+        options.preset ?? AdaptivePlaybackPresets.Balanced,
         options.contentType ?? 'vod',
       ),
       options.settings ?? {},
@@ -83,13 +87,18 @@ export class DashAudioAdapterImpl implements DashAudioAdapter {
     }
 
     // AI modified: defer dash.js loading until playback uses the DASH adapter.
+    const creationId = ++this.creationId
     const dashRuntime = await this.dependencies.loadDashRuntime()
+    if (creationId !== this.creationId) {
+      throw new GAudioError('LOAD_ABORTED', 'DASH engine creation was superseded')
+    }
     const audioElement = this.dependencies.audioElementFactory()
     const engine = new DashAudioEngine({
-      settings: structuredClone(this.settings),
+      getSettings: () => structuredClone(this.settings),
       audioElement,
       createDashPlayer: dashRuntime.createDashPlayer,
       events: dashRuntime.events,
+      errors: dashRuntime.errors,
       onDashInstanceChange: (instance) => {
         if (this.activeEngine === engine) {
           this.dashInstance = instance

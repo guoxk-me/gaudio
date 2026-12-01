@@ -26,7 +26,7 @@ The root entry never imports `hls.js` or `dashjs`.
 ## Player options
 
 ```ts
-import { AdaptivePlaybackPreset, AudioPlayer } from 'gaudio'
+import { AdaptivePlaybackPresets, AudioPlayer } from 'gaudio'
 import { createDashAdapter } from 'gaudio/dash'
 import { createHlsAdapter } from 'gaudio/hls'
 
@@ -40,11 +40,11 @@ const player = new AudioPlayer({
     createHlsAdapter({
       playbackStrategy: 'native-first',
       contentType: 'vod',
-      preset: AdaptivePlaybackPreset.Balanced,
+      preset: AdaptivePlaybackPresets.Balanced,
     }),
     createDashAdapter({
       contentType: 'vod',
-      preset: AdaptivePlaybackPreset.Balanced,
+      preset: AdaptivePlaybackPresets.Balanced,
     }),
   ],
   preload: 'metadata',
@@ -75,6 +75,7 @@ const player = new AudioPlayer({
 | --- | --- | --- | --- |
 | `source` | `AudioSourceInput` | `undefined` | Initial source. It opens only when `load()` or idle `play()` runs. |
 | `adapters` | `readonly AudioEngineAdapter[]` | `[]` | Optional HLS, DASH, or future protocol adapters for the internal router. Do not combine with a custom engine. |
+| `crossOrigin` | `anonymous / use-credentials / null` | Element setting | CORS mode for native media requests. |
 | `analyzer` | `boolean \| AudioPlayerAnalyzerOptions` | `undefined` | `true` enables player-owned Web Audio analysis with default `fftSize`. |
 | `mediaSession` | `boolean \| AudioMediaSessionOptions` | `undefined` | Enables browser, keyboard, headset, and operating-system media controls when supported. |
 | `preload` | `'none' \| 'metadata' \| 'auto'` | `'metadata'` | Browser preload hint for current and future sources. |
@@ -180,8 +181,10 @@ player.setPlaylist(
 | `metadata` | `AudioMediaSessionMetadata` | `undefined` | Track-specific Media Session metadata. |
 | `audioTracks` | `readonly AudioTrack[]` | `undefined` | Alternate language or companion audio sources. |
 | `defaultAudioTrackId` | `string` | first audio track | Initial alternate audio track when present. |
+| `AudioPlaylistOptions.autoAdvance` | `boolean` | `true` | Continue playback when a track ends. |
+| `AudioPlaylistOptions.repeatMode` | `off / one / all` | `off` | Stop at the end, repeat the current track, or wrap the playlist. |
 | `AudioPlaylistOptions.startIndex` | `number` | `0` | Zero-based track selected when the playlist is assigned. |
-| `AudioPlaylistNavigationOptions.autoplay` | `boolean` | `false` | Whether `next()`, `previous()`, or `selectPlaylistTrack()` starts playback after loading. |
+| `AudioPlaylistNavigationOptions.autoplay` | `boolean` | Player autoplay setting | Whether `next()`, `previous()`, or `selectPlaylistTrack()` starts playback after loading. |
 | `AudioTrackSelectionOptions.preserveTime` | `boolean` | `true` | Keeps the same program position when switching alternate audio. |
 | `AudioTrackSelectionOptions.autoplay` | `boolean \| 'preserve'` | `'preserve'` | Preserves previous paused/playing state unless explicitly set. |
 
@@ -243,18 +246,20 @@ const waveform = analyzer?.getWaveformData({ sampleCount: 128 })
 | `fftSize` | `2048` | Must be a browser-supported `AnalyserNode.fftSize` value. |
 | `createAnalyzer` | engine factory | Use when a custom engine or app-owned Web Audio graph should provide analysis. |
 
-Cross-origin media can play successfully but still return silent analyzer samples unless the media response allows Web Audio access through CORS.
+Set `crossOrigin: 'anonymous'` for Web Audio analysis of cross-origin media. Use `'use-credentials'` for credentialed media requests with matching server CORS headers. Omit it to keep the element's default or pass `null` for ordinary media playback. For native playback without a CORS mode, the analyzer uses `captureStream()` where available. The element keeps its native output across redirects. If capture is unavailable or blocked, `getAnalyzer()` can return `undefined`. Set an explicit CORS mode for consistent native analysis, including same-origin tracks. MSE adapters use vendor networking settings for their own manifest and segment downloads.
+
+Pass `{ target: buffer }` to either analyzer sampling method to reuse a Uint8Array. Its length determines the sample count. Multiply an FFT bin index by `analyzer.binWidthHz` to obtain its frequency in Hz.
 
 ## Adaptive adapter configuration
 
 ```ts
-import { AdaptivePlaybackPreset } from 'gaudio'
+import { AdaptivePlaybackPresets } from 'gaudio'
 import { createHlsAdapter } from 'gaudio/hls'
 
 const hlsAdapter = createHlsAdapter({
   playbackStrategy: 'hls-first',
   contentType: 'long-form',
-  preset: AdaptivePlaybackPreset.Stable,
+  preset: AdaptivePlaybackPresets.Stable,
   config: {
     maxBufferLength: 75,
     fragLoadPolicy: {
@@ -269,17 +274,17 @@ const hlsAdapter = createHlsAdapter({
 | HLS option | Default | Notes |
 | --- | --- | --- |
 | `contentType` | `'vod'` | `'vod'`, `'long-form'`, or `'live'` content tuning. |
-| `preset` | `AdaptivePlaybackPreset.Balanced` | `FastStart`, `Balanced`, or `Stable` audio profile. |
+| `preset` | `AdaptivePlaybackPresets.Balanced` | `FastStart`, `Balanced`, or `Stable` audio profile. |
 | `playbackStrategy` | `'native-first'` | `'native-first'`, `'hls-first'`, `'native-only'`, or `'hls-only'`. |
 | `config` | `{}` | Deep partial `hls.js` constructor settings. Ignored by native HLS playback. |
 
 ```ts
-import { AdaptivePlaybackPreset } from 'gaudio'
+import { AdaptivePlaybackPresets } from 'gaudio'
 import { createDashAdapter } from 'gaudio/dash'
 
 const dashAdapter = createDashAdapter({
   contentType: 'live',
-  preset: AdaptivePlaybackPreset.FastStart,
+  preset: AdaptivePlaybackPresets.FastStart,
   settings: {
     streaming: {
       buffer: {
@@ -298,7 +303,7 @@ const dashAdapter = createDashAdapter({
 | DASH option | Default | Notes |
 | --- | --- | --- |
 | `contentType` | `'vod'` | `'vod'`, `'long-form'`, or `'live'` content tuning. |
-| `preset` | `AdaptivePlaybackPreset.Balanced` | `FastStart`, `Balanced`, or `Stable` audio profile. |
+| `preset` | `AdaptivePlaybackPresets.Balanced` | `FastStart`, `Balanced`, or `Stable` audio profile. |
 | `settings` | `{}` | Deep partial dash.js settings applied when a DASH engine is created. |
 
 Use [Adaptive Playback](./adaptive-playback.md) for preset values, content-type behavior, quality selection, and diagnostics.

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { AudioAnalyzer } from './audio-analyzer'
 
 class FakeAnalyserNode {
+  readonly context = { sampleRate: 48_000 }
   fftSize = 2048
   readonly connectedNodes: AudioNode[] = []
   isDisconnected = false
@@ -66,6 +67,14 @@ describe('audioAnalyzer', () => {
       1024,
     )
 
+    const buffer = analyzer.getFrequencyData({ binCount: 4 })
+    expect(analyzer.getFrequencyData({ target: buffer })).toBe(buffer)
+    expect([...buffer]).toEqual([10, 11, 12, 13])
+    expect(analyzer.getWaveformData({ target: buffer })).toBe(buffer)
+    expect([...buffer]).toEqual([128, 129, 130, 131])
+    const waveform = analyzer.getWaveformData({ sampleCount: 4 })
+    expect(analyzer.getWaveformData({ target: waveform })).toBe(waveform)
+    expect(analyzer.binWidthHz).toBe(48_000 / 1024)
     expect(analyserNode.fftSize).toBe(1024)
     expect(sourceNode.connectedNodes).toEqual([analyserNode])
     expect(analyzer.getFrequencyData({ binCount: 1 })).toEqual(new Uint8Array([10]))

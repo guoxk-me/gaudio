@@ -1,7 +1,8 @@
-import { AdaptivePlaybackPreset } from '../adaptive-audio-types'
+import type { AdaptivePlaybackPreset } from '../adaptive-audio-types'
+import { AdaptivePlaybackPresets } from '../adaptive-audio-types'
 
 const dashPresetChanges: Record<AdaptivePlaybackPreset, object> = {
-  [AdaptivePlaybackPreset.FastStart]: {
+  [AdaptivePlaybackPresets.FastStart]: {
     streaming: {
       abandonLoadTimeout: 5_000,
       buffer: {
@@ -49,8 +50,8 @@ const dashPresetChanges: Record<AdaptivePlaybackPreset, object> = {
       },
     },
   },
-  [AdaptivePlaybackPreset.Balanced]: {},
-  [AdaptivePlaybackPreset.Stable]: {
+  [AdaptivePlaybackPresets.Balanced]: {},
+  [AdaptivePlaybackPresets.Stable]: {
     streaming: {
       abandonLoadTimeout: 15_000,
       buffer: {

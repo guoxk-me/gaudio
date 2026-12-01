@@ -1,14 +1,17 @@
 import type {
   MediaPlayerClass,
+  MediaPlayerErrors,
   MediaPlayerEvents,
   MediaPlayerSettingClass,
   Representation,
 } from 'dashjs'
 import type { AudioEngineEvents } from '../../engine/audio-engine'
-import { describe, expect, it } from 'vitest'
+import type { MediaElementAudioEngine } from '../../engine/media-element-audio-engine'
+import type { AdaptivePlaybackPreset } from '../adaptive-audio-types'
+import { describe, expect, it, vi } from 'vitest'
 import { HttpAudioSource } from '../../source/http-audio-source'
 import { FakeAudioElement } from '../../test-support/fake-media'
-import { AdaptivePlaybackPreset } from '../adaptive-audio-types'
+import { AdaptivePlaybackPresets } from '../adaptive-audio-types'
 import { DashAudioAdapterImpl } from './dash-audio-adapter'
 
 type DashListener = (payload: unknown) => void
@@ -18,8 +21,10 @@ const dashEvents: MediaPlayerEvents = {
   FRAGMENT_LOADING_COMPLETED: 'fragmentLoadingCompleted',
   FRAGMENT_LOADING_STARTED: 'fragmentLoadingStarted',
   MANIFEST_LOADED: 'manifestLoaded',
+  PERIOD_SWITCH_COMPLETED: 'periodSwitchCompleted',
   QUALITY_CHANGE_RENDERED: 'qualityChangeRendered',
   STREAM_INITIALIZED: 'streamInitialized',
+  STREAM_UPDATED: 'streamUpdated',
 } as MediaPlayerEvents
 
 class FakeDashPlayer {
@@ -28,7 +33,10 @@ class FakeDashPlayer {
   readonly settingsUpdates: MediaPlayerSettingClass[] = []
   readonly representationSelections: Array<{ type: string, id: string, shouldSwitch: boolean }> = []
   representations: Representation[] = []
-  resetCalls = 0
+  periodId = 'first'
+  private maxAudioBitrate = -1
+  private isAutoAudio = true
+  destroyCalls = 0
 
   initialize(media: HTMLMediaElement, url: string, autoplay: boolean): void {
     this.initializeCalls.push({ media, url, autoplay })
@@ -42,18 +50,41 @@ class FakeDashPlayer {
 
   updateSettings(settings: MediaPlayerSettingClass): void {
     this.settingsUpdates.push(settings)
+    const abr = settings.streaming?.abr
+    this.maxAudioBitrate = abr?.maxBitrate?.audio ?? this.maxAudioBitrate
+    this.isAutoAudio = abr?.autoSwitchBitrate?.audio ?? this.isAutoAudio
+  }
+
+  getSettings(): MediaPlayerSettingClass {
+    return { streaming: { abr: { autoSwitchBitrate: { audio: this.isAutoAudio } } } }
+  }
+
+  isReady(): boolean {
+    return this.initializeCalls.length > 0
+  }
+
+  getActiveStream(): { getId: () => string } {
+    return { getId: () => this.periodId }
+  }
+
+  getCurrentRepresentationForType(_type: string): Representation | undefined {
+    return this.getRepresentationsByType('audio')[0]
   }
 
   getRepresentationsByType(_type: string): Representation[] {
-    return this.representations
+    return this.representations.filter(representation => this.maxAudioBitrate < 0 || representation.bandwidth <= this.maxAudioBitrate * 1000)
   }
 
   setRepresentationForTypeById(type: string, id: string, shouldSwitch: boolean): void {
     this.representationSelections.push({ type, id, shouldSwitch })
   }
 
-  reset(): void {
-    this.resetCalls += 1
+  off(eventName: string, listener: DashListener): void {
+    this.listeners.set(eventName, this.listeners.get(eventName)?.filter(active => active !== listener) ?? [])
+  }
+
+  destroy(): void {
+    this.destroyCalls += 1
   }
 
   emit(eventName: string, payload: unknown): void {
@@ -94,6 +125,7 @@ function dashHarness(options: {
         return dashPlayer as unknown as MediaPlayerClass
       },
       events: dashEvents,
+      errors: { DOWNLOAD_ERROR_ID_INITIALIZATION_CODE: 28, TIME_SYNC_FAILED_ERROR_CODE: 16, TIMED_TEXT_ERROR_ID_PARSE_CODE: 33 } as MediaPlayerErrors,
     }),
     isDashSupported: () => options.supported ?? true,
   })
@@ -112,9 +144,9 @@ async function loadDashEngine(harness: DashHarness) {
 
 describe('dashAudioAdapter', () => {
   it.each([
-    [AdaptivePlaybackPreset.FastStart, 8, 12, 20, 15, 5, 0.95, 3, 8_000, 15_000, 2, 30],
-    [AdaptivePlaybackPreset.Balanced, 18, 30, 60, 30, 10, 0.9, 4, 10_000, 20_000, 3, 60],
-    [AdaptivePlaybackPreset.Stable, 30, 60, 120, 60, 15, 0.8, 6, 15_000, 30_000, 5, 120],
+    [AdaptivePlaybackPresets.FastStart, 8, 12, 20, 15, 5, 0.95, 3, 8_000, 15_000, 2, 30],
+    [AdaptivePlaybackPresets.Balanced, 18, 30, 60, 30, 10, 0.9, 4, 10_000, 20_000, 3, 60],
+    [AdaptivePlaybackPresets.Stable, 30, 60, 120, 60, 15, 0.8, 6, 15_000, 30_000, 5, 120],
   ] as const)(
     'applies the %s audio VOD preset',
     (preset, bufferTimeDefault, bufferTimeAtTopQuality, bufferTimeAtTopQualityLongForm, bufferToKeep, bufferPruningInterval, bandwidthSafetyFactor, vodSamples, manifestRequestTimeout, fragmentRequestTimeout, requestAttempts, blacklistExpiryTime) => {
@@ -150,6 +182,23 @@ describe('dashAudioAdapter', () => {
       })
     },
   )
+
+  it.each([16, 33])('continues startup after dash.js advisory error %i', async (code) => {
+    const harness = dashHarness()
+    const engine = await harness.adapter.createEngine()
+    const streamErrors: AudioEngineEvents['streamerror'][] = []
+    const fatalErrors: string[] = []
+    engine.on('streamerror', failure => streamErrors.push(failure))
+    engine.on('error', error => fatalErrors.push(error.code))
+    const loading = engine.load(new HttpAudioSource('/stream.mpd'))
+    await Promise.resolve()
+    harness.dashPlayers[0].emit(dashEvents.ERROR, { error: { code, message: 'Recoverable' } })
+    harness.audioElements[0].dispatchEvent(new Event('loadedmetadata'))
+    await loading
+    expect(streamErrors).toMatchObject([{ isFatal: false }])
+    expect(fatalErrors).toEqual([])
+    engine.dispose()
+  })
 
   it('provides a complete balanced DASH audio VOD baseline', () => {
     const settings = dashHarness().adapter.getSettings()
@@ -344,7 +393,7 @@ describe('dashAudioAdapter', () => {
     })
 
     engine.dispose()
-    expect(harness.dashPlayers[0].resetCalls).toBe(1)
+    expect(harness.dashPlayers[0].destroyCalls).toBe(1)
     expect(harness.adapter.dashInstance).toBeUndefined()
   })
 
@@ -411,6 +460,14 @@ describe('dashAudioAdapter', () => {
       },
     })
 
+    const nextLoad = engine.load(new HttpAudioSource('/next.mpd'))
+    await Promise.resolve()
+    harness.audioElements[0].dispatchEvent(new Event('loadedmetadata'))
+    await nextLoad
+    expect(harness.dashPlayers[0].destroyCalls).toBe(1)
+    expect(harness.dashPlayers[1].settingsUpdates[0]).toMatchObject({
+      streaming: { buffer: { bufferTimeDefault: 40, bufferTimeAtTopQuality: 60 } },
+    })
     engine.dispose()
   })
 
@@ -445,18 +502,23 @@ describe('dashAudioAdapter', () => {
     })
     const request = {
       url: '/segment-1.m4s',
-      representationId: 'audio-128',
+      representation: dashPlayer.representations[1],
       duration: 4,
       mediaType: 'audio',
     }
     dashPlayer.emit(dashEvents.FRAGMENT_LOADING_STARTED, { request })
-    dashPlayer.emit(dashEvents.FRAGMENT_LOADING_COMPLETED, { request })
+    dashPlayer.emit(dashEvents.FRAGMENT_LOADING_COMPLETED, { request, error: new Error('404') })
+    expect(segmentLoads).toHaveLength(0)
+    dashPlayer.emit(dashEvents.FRAGMENT_LOADING_COMPLETED, { request, response: new ArrayBuffer(4) })
+    const initRequest = { ...request, url: '/init.m4s', duration: Number.NaN }
+    dashPlayer.emit(dashEvents.FRAGMENT_LOADING_STARTED, { request: initRequest })
+    dashPlayer.emit(dashEvents.FRAGMENT_LOADING_COMPLETED, { request: initRequest, response: new ArrayBuffer(4) })
+    harness.audioElements[0].dispatchEvent(new Event('loadedmetadata'))
+    await load
     dashPlayer.emit(dashEvents.ERROR, {
       error: 'download',
       event: { id: 'content', url: '/segment-1.m4s' },
     })
-    harness.audioElements[0].dispatchEvent(new Event('loadedmetadata'))
-    await load
 
     expect(manifests[0]).toMatchObject({
       protocol: 'dash',
@@ -475,6 +537,10 @@ describe('dashAudioAdapter', () => {
     })
     expect(segmentStarts[0]).toMatchObject({ url: '/segment-1.m4s', variantId: 'audio-128', duration: 4 })
     expect(segmentLoads[0]).toMatchObject({ url: '/segment-1.m4s', variantId: 'audio-128', duration: 4 })
+    for (const initSegment of [segmentStarts[1], segmentLoads[1]]) {
+      expect(initSegment).toMatchObject({ url: '/init.m4s', variantId: 'audio-128' })
+      expect(initSegment).not.toHaveProperty('duration')
+    }
     expect(streamErrors[0]).toMatchObject({ category: 'segment', isFatal: false })
     expect(fatalErrors).toEqual([])
   })
@@ -501,6 +567,12 @@ describe('dashAudioAdapter', () => {
     ])
 
     await engine.setAdaptiveQuality?.('audio-high')
+    expect(variantChanges).toHaveLength(0)
+    dashPlayer.emit(dashEvents.QUALITY_CHANGE_RENDERED, {
+      mediaType: 'audio',
+      newRepresentation: dashPlayer.representations[1],
+    })
+    expect(variantChanges).toHaveLength(1)
 
     expect(dashPlayer.settingsUpdates.at(-1)).toMatchObject({
       streaming: {
@@ -535,6 +607,61 @@ describe('dashAudioAdapter', () => {
     })
   })
 
+  it('validates early and runtime selections against the vendor bitrate limits', async () => {
+    const harness = dashHarness()
+    const engine = await loadDashEngine(harness)
+    const vendor = harness.dashPlayers[0]
+    vendor.representations = [
+      { id: 'low', bandwidth: 64_000 } as Representation,
+      { id: 'high', bandwidth: 192_000 } as Representation,
+    ]
+    const manifests = vi.fn()
+    const changes = vi.fn()
+    engine.on('manifestloaded', manifests)
+    engine.on('variantschange', changes)
+
+    // AI modified: metadata can resolve load() before dash.js announces STREAM_INITIALIZED.
+    expect(engine.getAdaptiveVariants?.().map(variant => variant.id)).toEqual(['low', 'high'])
+    await engine.setAdaptiveQuality?.('high')
+    vendor.emit(dashEvents.STREAM_INITIALIZED, {})
+    harness.adapter.updateSettings({ streaming: { abr: { maxBitrate: { audio: 64 } } } })
+    expect(changes).toHaveBeenCalledExactlyOnceWith([{ id: 'low', bitrate: 64_000, codecs: undefined }])
+    expect(engine.getAdaptiveQualitySelection?.()).toBe('auto')
+    await expect(engine.setAdaptiveQuality?.('high')).rejects.toMatchObject({ code: 'ADAPTIVE_STREAM_ERROR' })
+    expect(vendor.getSettings().streaming?.abr?.autoSwitchBitrate?.audio).toBe(true)
+    expect(engine.getAdaptiveVariants?.().map(variant => variant.id)).toEqual(['low'])
+    expect(manifests).toHaveBeenCalledTimes(1)
+    engine.dispose()
+  })
+
+  it('retains manual quality across Periods only while the selected ID remains available', async () => {
+    const harness = dashHarness()
+    const engine = await loadDashEngine(harness)
+    const vendor = harness.dashPlayers[0]
+    const manifests = vi.fn()
+    const changes = vi.fn()
+    engine.on('manifestloaded', manifests)
+    engine.on('variantschange', changes)
+
+    vendor.representations = [{ id: 'low', bandwidth: 64_000 } as Representation]
+    vendor.emit(dashEvents.STREAM_INITIALIZED, {})
+    await engine.setAdaptiveQuality?.('low')
+    vendor.periodId = 'second'
+    vendor.emit(dashEvents.PERIOD_SWITCH_COMPLETED, {})
+    expect(vendor.representationSelections.map(selection => selection.id)).toEqual(['low', 'low'])
+    expect(changes).not.toHaveBeenCalled()
+
+    vendor.periodId = 'third'
+    vendor.representations = [{ id: 'second-low', bandwidth: 64_000 } as Representation]
+    vendor.emit(dashEvents.PERIOD_SWITCH_COMPLETED, {})
+    vendor.emit(dashEvents.STREAM_INITIALIZED, {})
+    expect(manifests).toHaveBeenCalledTimes(1)
+    expect(changes).toHaveBeenCalledExactlyOnceWith([{ id: 'second-low', bitrate: 64_000, codecs: undefined }])
+    expect(engine.getAdaptiveQualitySelection?.()).toBe('auto')
+    expect(vendor.getSettings().streaming?.abr?.autoSwitchBitrate?.audio).toBe(true)
+    engine.dispose()
+  })
+
   it('publishes fatal manifest errors', async () => {
     const harness = dashHarness()
     const engine = await harness.adapter.createEngine()
@@ -553,6 +680,18 @@ describe('dashAudioAdapter', () => {
     expect(errorCodes).toEqual(['MANIFEST_ERROR'])
   })
 
+  it.each([
+    { error: { code: 28, message: 'initialization segment unavailable' } },
+    { error: 'download', event: { id: 'content', url: '/first.m4s' } },
+  ])('rejects a failed startup segment before metadata', async (failure) => {
+    const harness = dashHarness()
+    const engine = await harness.adapter.createEngine()
+    const load = engine.load(new HttpAudioSource('/stream.mpd'))
+    await Promise.resolve()
+    harness.dashPlayers[0].emit(dashEvents.ERROR, failure)
+    await expect(load).rejects.toMatchObject({ code: 'SEGMENT_ERROR' })
+  })
+
   it('rejects manifest download failures as fatal errors', async () => {
     const harness = dashHarness()
     const engine = await harness.adapter.createEngine()
@@ -566,5 +705,31 @@ describe('dashAudioAdapter', () => {
     })
 
     await loadExpectation
+  })
+
+  it('reuses an analyzed dash.js engine across cross-origin manifests', async () => {
+    vi.stubGlobal('location', new URL('https://app.example/player'))
+    vi.stubGlobal('AudioContext', class {
+      readonly destination = {}
+      createMediaElementSource(): { connect: () => void, disconnect: () => void } {
+        return { connect: () => {}, disconnect: () => {} }
+      }
+
+      createAnalyser(): { fftSize: number, disconnect: () => void } {
+        return { fftSize: 2048, disconnect: () => {} }
+      }
+
+      async close(): Promise<void> {}
+    })
+    try {
+      const dashEngine = await loadDashEngine(dashHarness())
+      dashEngine.createAnalyzer?.()
+
+      expect((dashEngine as MediaElementAudioEngine).needsFreshElement(new HttpAudioSource('https://cdn.example/stream.mpd'))).toBe(false)
+      dashEngine.dispose()
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

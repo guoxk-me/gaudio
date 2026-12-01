@@ -1,7 +1,8 @@
 import type { AudioAnalyzer } from '../analysis/audio-analyzer'
 import type { AudioEngine } from './audio-engine'
 import type { AudioEngineAdapter } from './audio-engine-adapter'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { GAudioError } from '../errors/errors'
 import { HttpAudioSource } from '../source/http-audio-source'
 import { FakeAudioEngine } from '../test-support/fake-audio-engine'
 import { AudioEngineRouter } from './audio-engine-router'
@@ -49,6 +50,139 @@ class AnalyzerAudioEngine extends FakeAudioEngine {
 }
 
 describe('audioEngineRouter', () => {
+  it.each(['load', 'unload', 'dispose'] as const)('discards delayed adaptive engines after %s', async (action) => {
+    const hlsEngine = new FakeAudioEngine()
+    const mediaEngine = new FakeAudioEngine()
+    let finishCreation!: (engine: AudioEngine) => void
+    const creation = new Promise<AudioEngine>((resolve) => {
+      finishCreation = resolve
+    })
+    const router = new AudioEngineRouter({
+      adapters: [{ protocol: 'hls', isSupported: () => true, createEngine: () => creation }],
+      mediaEngineFactory: () => mediaEngine,
+    })
+    const pending = router.load(new HttpAudioSource('/audio.m3u8'))
+    if (action === 'load') {
+      await router.load(new HttpAudioSource('/new.mp3'))
+    }
+    else {
+      router[action]()
+    }
+    finishCreation(hlsEngine)
+    await expect(pending).rejects.toMatchObject({ code: 'LOAD_ABORTED' })
+    expect(hlsEngine.loadedSources).toHaveLength(0)
+    expect(hlsEngine.disposeCalls).toBe(1)
+    expect(mediaEngine.disposeCalls).toBe(0)
+  })
+
+  it('ignores old media errors while waiting for the replacement adapter', async () => {
+    const mediaEngine = new FakeAudioEngine()
+    const hlsEngine = new FakeAudioEngine()
+    let finishCreation!: (engine: AudioEngine) => void
+    const creation = new Promise<AudioEngine>((resolve) => {
+      finishCreation = resolve
+    })
+    const router = new AudioEngineRouter({
+      mediaEngineFactory: () => mediaEngine,
+      adapters: [{ protocol: 'hls', isSupported: () => true, createEngine: () => creation }],
+    })
+    const onError = vi.fn()
+    router.on('error', onError)
+    await router.load(new HttpAudioSource('/first.mp3'))
+    router.unload()
+    const loading = router.load(new HttpAudioSource('/second.m3u8'))
+    const failure = new GAudioError('ENGINE_ERROR', 'media failed')
+    mediaEngine.emit('error', failure)
+    finishCreation(hlsEngine)
+    await loading
+    expect(onError).not.toHaveBeenCalled()
+    hlsEngine.emit('error', failure)
+    expect(onError).toHaveBeenCalledExactlyOnceWith(failure)
+    router.dispose()
+  })
+
+  it('disposes incomplete engines on every retry until the deferred settings are valid', async () => {
+    const engines: FakeAudioEngine[] = []
+    const router = new AudioEngineRouter({
+      mediaEngineFactory() {
+        const engine = new FakeAudioEngine()
+        vi.spyOn(engine, 'setPlaybackRate').mockImplementation((rate) => {
+          if (rate > 16) {
+            throw new RangeError('Unsupported playback rate')
+          }
+          engine.playbackRate = rate
+        })
+        engines.push(engine)
+        return engine
+      },
+    })
+    const source = new HttpAudioSource('/first.wav')
+    router.setPlaybackRate(1000)
+    router.setPreservesPitch(false)
+    await expect(router.load(source)).rejects.toThrow('Unsupported playback rate')
+    await expect(router.load(source)).rejects.toThrow('Unsupported playback rate')
+    expect(engines.map(engine => engine.disposeCalls)).toEqual([1, 1])
+    router.setPlaybackRate(1.5)
+    await router.load(source)
+    expect(router.getPlaybackRate()).toBe(1.5)
+    expect(router.getPreservesPitch()).toBe(false)
+    router.dispose()
+  })
+
+  it('restores the attached engine after a failed replacement and reports only routable formats', async () => {
+    const mime = 'application/vnd.apple.mpegurl'
+    const media = new FakeAudioEngine({ mimeTypeSupport: { [mime]: 'maybe' } })
+    const router = new AudioEngineRouter({ mediaEngineFactory: () => media })
+    const onPlaying = vi.fn()
+    router.on('playing', onPlaying)
+    expect(router.canPlayType(mime)).toBe('')
+    await router.load(new HttpAudioSource('/first.mp3'))
+    expect(router.canPlayType(mime)).toBe('')
+    await expect(router.load(new HttpAudioSource('/missing.m3u8'))).rejects.toMatchObject({ code: 'ADAPTER_UNAVAILABLE' })
+    media.emit('playing', undefined)
+    expect(onPlaying).toHaveBeenCalledOnce()
+    router.unload()
+    await expect(router.load(new HttpAudioSource('/missing.m3u8'))).rejects.toMatchObject({ code: 'ADAPTER_UNAVAILABLE' })
+    media.emit('playing', undefined)
+    expect(onPlaying).toHaveBeenCalledOnce()
+    router.dispose()
+  })
+
+  it('keeps the attached source usable when the replacement engine rejects the settings', async () => {
+    const current = new FakeAudioEngine()
+    const replacement = new FakeAudioEngine()
+    vi.spyOn(replacement, 'setPreload').mockImplementation(() => {
+      throw new Error('Invalid preload')
+    })
+    const router = new AudioEngineRouter({
+      mediaEngineFactory: () => current,
+      adapters: [new FakeAdapter('hls', replacement)],
+    })
+    await router.load(new HttpAudioSource('/current.wav'))
+    await expect(router.load(new HttpAudioSource('/next.m3u8'))).rejects.toThrow('Invalid preload')
+    expect(replacement.disposeCalls).toBe(1)
+    expect(current.disposeCalls).toBe(0)
+    const onPlaying = vi.fn()
+    router.on('playing', onPlaying)
+    current.emit('playing', undefined)
+    expect(onPlaying).toHaveBeenCalledOnce()
+    await router.play()
+    expect(current.isPlaying).toBe(true)
+    router.dispose()
+  })
+
+  it('passes the complete MIME string to native capability probing before loading', () => {
+    const canPlayType = vi.fn(() => 'maybe')
+    vi.stubGlobal('Audio', class { canPlayType = canPlayType })
+    try {
+      const player = new AudioEngineRouter()
+      expect(player.canPlayType('audio/ogg; codecs="opus"')).toBe('maybe')
+      expect(canPlayType).toHaveBeenCalledWith('audio/ogg; codecs="opus"')
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
+  })
   it('routes adaptive and ordinary sources to matching engines', async () => {
     const mediaEngine = new FakeAudioEngine()
     const hlsEngine = new FakeAudioEngine()
@@ -96,6 +230,26 @@ describe('audioEngineRouter', () => {
     expect(dashEngine.playbackRate).toBe(1.5)
     expect(dashEngine.preservesPitch).toBe(false)
     expect(hlsEngine.disposeCalls).toBe(1)
+  })
+
+  it('transfers the last accepted playback rate after the active engine rejects a rate', async () => {
+    const mediaEngine = new FakeAudioEngine()
+    const hlsEngine = new FakeAudioEngine()
+    const router = new AudioEngineRouter({
+      mediaEngineFactory: () => mediaEngine,
+      adapters: [new FakeAdapter('hls', hlsEngine)],
+    })
+    await router.load(new HttpAudioSource('/first.mp3'))
+    router.setPlaybackRate(1.5)
+    const unsupportedRate = new DOMException('Unsupported playback rate', 'NotSupportedError')
+    vi.spyOn(mediaEngine, 'setPlaybackRate').mockImplementationOnce(() => {
+      throw unsupportedRate
+    })
+    expect(() => router.setPlaybackRate(1000)).toThrow(unsupportedRate)
+
+    await router.load(new HttpAudioSource('/next.m3u8'))
+    expect(router.getPlaybackRate()).toBe(1.5)
+    router.dispose()
   })
 
   it('fails clearly when a selected adapter is missing or unsupported', async () => {

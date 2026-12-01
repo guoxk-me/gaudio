@@ -11,14 +11,13 @@ import type {
 import { AudioAnalyzer } from '../analysis/audio-analyzer'
 import { GAudioError } from '../errors/errors'
 import { EventEmitter } from '../events/event-emitter'
+import { acquireAudioSource } from '../source/audio-source-lease'
 import { mediaElementError } from './media-element-errors'
 import { mediaTimeRanges } from './media-element-ranges'
 
 interface ActiveSourceSession {
-  source: AudioSource
-  isClosed: boolean
-  hasOpenCompleted: boolean
-  abortController?: AbortController
+  release?: () => void
+  abortController: AbortController
   reject?: (error: GAudioError) => void
 }
 
@@ -37,9 +36,12 @@ export class MediaElementAudioEngine implements AudioEngine {
   protected readonly events = new EventEmitter<AudioEngineEvents>()
   private activeSourceSession?: ActiveSourceSession
   private audioContext?: AudioContext
+  protected readonly isMediaSourcePlayback: boolean = false
   private mediaElementSource?: MediaElementAudioSourceNode
+  private capturedAudio?: { input: GainNode, stream: MediaStream, disconnect: () => void }
   private isMediaElementSourceAudible = false
   private shouldSuppressPause = false
+  private cancelSeek?: () => void
 
   /**
    * Creates a media-element engine.
@@ -58,78 +60,72 @@ export class MediaElementAudioEngine implements AudioEngine {
    * @throws {@link GAudioError} When loading fails or is superseded by another load.
    */
   async load(source: AudioSource): Promise<void> {
-    this.cancelActiveSourceSession()
-
-    const activeSourceSession: ActiveSourceSession = {
-      source,
-      isClosed: false,
-      hasOpenCompleted: false,
+    if (this.activeSourceSession) {
+      this.unload()
     }
-    this.activeSourceSession = activeSourceSession
+    this.cancelSeek?.()
 
-    let streamHandle
-    try {
-      streamHandle = await source.open()
-      activeSourceSession.hasOpenCompleted = true
-    }
-    catch (error) {
-      if (this.activeSourceSession === activeSourceSession) {
-        // AI modified: failed source opens must not leave stale sessions or leaked source resources.
-        this.activeSourceSession = undefined
-        this.closeSourceSession(activeSourceSession)
-      }
-      throw error
-    }
-
-    if (this.activeSourceSession !== activeSourceSession) {
-      this.closeSourceSession(activeSourceSession)
-      throw this.loadAbortedError()
-    }
-
-    this.attachSourceUrl(streamHandle.url)
-
+    // AI modified: register cancellation before open() so even a stalled source can be unloaded immediately.
     await new Promise<void>((resolve, reject) => {
-      const abortController = new AbortController()
-      activeSourceSession.abortController = abortController
-      activeSourceSession.reject = reject
-
-      const handleReady = (): void => {
-        abortController.abort()
-        activeSourceSession.abortController = undefined
-        activeSourceSession.reject = undefined
-        resolve()
+      const session: ActiveSourceSession = { abortController: new AbortController(), reject }
+      this.activeSourceSession = session
+      const lease = acquireAudioSource(source)
+      session.release = lease.release
+      if (this.activeSourceSession !== session) {
+        lease.release()
+        return
       }
-
-      const handleLoadError = (): void => {
-        const error = mediaElementError(this.audioElement)
-        abortController.abort()
-        activeSourceSession.abortController = undefined
-        activeSourceSession.reject = undefined
-        reject(error)
-      }
-
-      this.audioElement.addEventListener('loadedmetadata', handleReady, {
-        once: true,
-        signal: abortController.signal,
-      })
-      this.audioElement.addEventListener('error', handleLoadError, {
-        once: true,
-        signal: abortController.signal,
+      void lease.opening.then(({ url }) => {
+        if (this.activeSourceSession !== session) {
+          return
+        }
+        const listenerOptions = { once: true, signal: session.abortController.signal }
+        this.audioElement.addEventListener('loadedmetadata', () => {
+          session.abortController.abort()
+          session.reject = undefined
+          resolve()
+        }, listenerOptions)
+        this.audioElement.addEventListener('error', () => {
+          this.rejectActiveLoad(mediaElementError(this.audioElement))
+        }, listenerOptions)
+        try {
+          this.attachSourceUrl(url)
+        }
+        catch (cause) {
+          this.rejectActiveLoad(cause instanceof GAudioError ? cause : new GAudioError('ENGINE_ERROR', 'Audio source attachment failed', cause))
+        }
+      }, (error: unknown) => {
+        if (this.activeSourceSession === session) {
+          this.activeSourceSession = undefined
+          lease.release()
+          reject(error)
+        }
       })
     })
   }
 
   /** Cancels loading, pauses playback, and detaches the current source. */
   unload(): void {
+    this.cancelSeek?.()
     this.cancelActiveSourceSession()
+    // AI modified: release old tracks while retaining one element capture across playlist loads.
+    const stream = this.capturedAudio?.stream
+    if (stream) {
+      for (const track of stream.getTracks()) {
+        stream.removeTrack(track)
+        track.stop()
+      }
+    }
     this.pauseWithoutEvent()
     this.detachSourceUrl()
+    // AI modified: load() discards queued events, including the previous source’s pause.
+    this.shouldSuppressPause = false
   }
 
   /**
    * Starts or resumes playback.
    *
-   * @throws {@link GAudioError} With code `PLAYBACK_BLOCKED` when the browser rejects playback.
+   * @throws {@link GAudioError} When playback is interrupted, unsupported, or blocked by browser policy.
    */
   async play(): Promise<void> {
     try {
@@ -138,7 +134,13 @@ export class MediaElementAudioEngine implements AudioEngine {
       await this.audioContext?.resume()
     }
     catch (error) {
-      throw new GAudioError('PLAYBACK_BLOCKED', 'Browser blocked audio playback', error)
+      // AI modified: only permission failures indicate a browser autoplay restriction.
+      switch (error instanceof Error || error instanceof DOMException ? error.name : undefined) {
+        case 'NotAllowedError': throw new GAudioError('PLAYBACK_BLOCKED', 'Browser blocked audio playback', error)
+        case 'AbortError': throw new GAudioError('LOAD_ABORTED', 'Audio playback was interrupted', error)
+        case 'NotSupportedError': throw new GAudioError('UNSUPPORTED_FORMAT', 'Audio format is unsupported', error)
+        default: throw new GAudioError('ENGINE_ERROR', 'Audio playback failed', error)
+      }
     }
   }
 
@@ -151,7 +153,9 @@ export class MediaElementAudioEngine implements AudioEngine {
   stop(): void {
     // AI modified: suppress the native pause event because stop has a distinct ready state.
     this.pauseWithoutEvent()
-    this.audioElement.currentTime = 0
+    if (this.audioElement.currentTime !== 0) {
+      this.audioElement.currentTime = 0
+    }
   }
 
   /**
@@ -177,6 +181,11 @@ export class MediaElementAudioEngine implements AudioEngine {
       return
     }
     await this.seek(seconds)
+  }
+
+  /** Applies the explicit browser CORS setting before source attachment. */
+  setCrossOrigin(mode: 'anonymous' | 'use-credentials' | null): void {
+    this.audioElement.crossOrigin = mode
   }
 
   /** @param preload Browser preload hint applied to the media element. */
@@ -232,7 +241,10 @@ export class MediaElementAudioEngine implements AudioEngine {
 
   /** @param rate Playback speed multiplier, clamped to at least `0.25`. */
   setPlaybackRate(rate: number): void {
-    this.audioElement.playbackRate = Math.max(0.25, rate)
+    // AI modified: native load() restores the current rate from the default rate.
+    const playbackRate = Math.max(0.25, rate)
+    this.audioElement.defaultPlaybackRate = playbackRate
+    this.audioElement.playbackRate = playbackRate
   }
 
   /** @returns The effective playback speed multiplier. */
@@ -303,15 +315,87 @@ export class MediaElementAudioEngine implements AudioEngine {
   /**
    * Creates an analyzer for the media element output.
    *
-   * The media element source is also connected to the context destination so enabling analysis does not mute playback.
+   * Native media without CORS keeps its own audible output. Analysis is optional when capture is unavailable.
    *
    * @param options Analyzer node configuration.
    */
-  createAnalyzer(options: AudioAnalyzerOptions = {}): AudioAnalyzer {
+  createAnalyzer(options: AudioAnalyzerOptions = {}): AudioAnalyzer | undefined {
+    // AI modified: routing opaque cross-origin audio through Web Audio would silence audible playback.
+    if (this.needsNativeOutput(this.audioElement.currentSrc || this.audioElement.src)) {
+      return undefined
+    }
+    // AI modified: a URL can redirect to opaque audio. Capture a copy so the element keeps native output.
+    if (this.audioElement.crossOrigin == null && !this.isMediaSourcePlayback) {
+      const input = this.captureAudioInput()
+      return input ? new AudioAnalyzer(this.mediaAudioContext(), input, options.fftSize) : undefined
+    }
     const audioContext = this.mediaAudioContext()
-    const mediaElementSource = this.mediaSourceNode(audioContext)
+    return new AudioAnalyzer(audioContext, this.mediaSourceNode(audioContext), options.fftSize)
+  }
 
-    return new AudioAnalyzer(audioContext, mediaElementSource, options.fftSize)
+  /** Whether this element's existing Web Audio graph would silence a new source. */
+  needsFreshElement(source: AudioSource): boolean {
+    // AI modified: blob object URLs are always same-origin, so only unknown or cross-origin URLs need a fresh element.
+    if (!this.mediaElementSource || source.kind === 'blob') {
+      return false
+    }
+    return !source.url || this.needsNativeOutput(source.url)
+  }
+
+  private captureAudioInput(): GainNode | undefined {
+    if (this.capturedAudio) {
+      return this.capturedAudio.input
+    }
+    const element = this.audioElement as HTMLAudioElement & { captureStream?: () => MediaStream }
+    let stream: MediaStream | undefined
+    try {
+      stream = element.captureStream?.()
+    }
+    catch (error) {
+      if (error instanceof DOMException && (error.name === 'SecurityError' || error.name === 'NotSupportedError')) {
+        return undefined
+      }
+      throw error
+    }
+    if (!stream) {
+      return undefined
+    }
+
+    const context = this.mediaAudioContext()
+    const input = context.createGain()
+    let sourceNode: MediaStreamAudioSourceNode | undefined
+    // AI modified: replaying an ended track can replace the captured audio track on the same element.
+    const connectTrack = (): void => {
+      sourceNode?.disconnect()
+      sourceNode = stream.getAudioTracks().length ? context.createMediaStreamSource(stream) : undefined
+      sourceNode?.connect(input)
+    }
+    connectTrack()
+    stream.addEventListener('addtrack', connectTrack)
+    stream.addEventListener('removetrack', connectTrack)
+    this.capturedAudio = {
+      input,
+      stream,
+      disconnect() {
+        stream.removeEventListener('addtrack', connectTrack)
+        stream.removeEventListener('removetrack', connectTrack)
+        sourceNode?.disconnect()
+      },
+    }
+    return input
+  }
+
+  private needsNativeOutput(url: string): boolean {
+    if (!url || this.audioElement.crossOrigin != null || typeof location === 'undefined') {
+      return false
+    }
+    try {
+      const mediaUrl = new URL(url, location.href)
+      return (mediaUrl.protocol === 'https:' || mediaUrl.protocol === 'http:') && mediaUrl.origin !== location.origin
+    }
+    catch {
+      return false
+    }
   }
 
   /**
@@ -364,12 +448,10 @@ export class MediaElementAudioEngine implements AudioEngine {
     }
 
     // AI modified: vendor engines report fatal failures outside the media element error channel.
-    this.activeSourceSession = undefined
-    activeSourceSession.abortController?.abort()
+    activeSourceSession.abortController.abort()
     const reject = activeSourceSession.reject
-    activeSourceSession.abortController = undefined
     activeSourceSession.reject = undefined
-    this.closeSourceSession(activeSourceSession)
+    activeSourceSession.release?.()
     reject(error)
   }
 
@@ -418,23 +500,10 @@ export class MediaElementAudioEngine implements AudioEngine {
     }
 
     this.activeSourceSession = undefined
-    activeSourceSession.abortController?.abort()
+    activeSourceSession.abortController.abort()
     activeSourceSession.reject?.(this.loadAbortedError())
-    activeSourceSession.abortController = undefined
     activeSourceSession.reject = undefined
-    if (activeSourceSession.hasOpenCompleted) {
-      this.closeSourceSession(activeSourceSession)
-    }
-  }
-
-  private closeSourceSession(activeSourceSession: ActiveSourceSession): void {
-    if (activeSourceSession.isClosed) {
-      return
-    }
-
-    // AI modified: cancelled pending opens are closed after open() completes so allocated resources are released once.
-    activeSourceSession.isClosed = true
-    void activeSourceSession.source.close()
+    activeSourceSession.release?.()
   }
 
   private pauseWithoutEvent(): void {
@@ -445,14 +514,24 @@ export class MediaElementAudioEngine implements AudioEngine {
   }
 
   private async seekMediaElement(targetTime: number, startSeek: (targetTime: number) => void): Promise<void> {
+    this.cancelSeek?.()
     await new Promise<void>((resolve, reject) => {
       const abortController = new AbortController()
-      const finish = (): void => {
+      const cleanup = (): void => {
         abortController.abort()
+        this.cancelSeek = undefined
+      }
+      // AI modified: source teardown and superseding seeks must also settle the pending browser wait.
+      this.cancelSeek = (): void => {
+        cleanup()
+        reject(this.loadAbortedError())
+      }
+      const finish = (): void => {
+        cleanup()
         resolve()
       }
       const fail = (): void => {
-        abortController.abort()
+        cleanup()
         reject(mediaElementError(this.audioElement))
       }
 
@@ -470,7 +549,7 @@ export class MediaElementAudioEngine implements AudioEngine {
         startSeek(targetTime)
       }
       catch (error) {
-        abortController.abort()
+        cleanup()
         reject(error)
         return
       }
@@ -526,6 +605,8 @@ export class MediaElementAudioEngine implements AudioEngine {
   }
 
   private closeAudioAnalysis(): void {
+    this.capturedAudio?.disconnect()
+    this.capturedAudio = undefined
     this.mediaElementSource?.disconnect()
     this.mediaElementSource = undefined
     this.isMediaElementSourceAudible = false

@@ -65,7 +65,7 @@ Adaptive playback is split between shared player-level types and optional protoc
 
 Shared references:
 
-- [`AdaptivePlaybackPreset`](/api/index/enumerations/AdaptivePlaybackPreset) for fast-start, balanced, and stable tuning profiles.
+- [`AdaptivePlaybackPreset`](/api/index/type-aliases/AdaptivePlaybackPreset) for fast-start, balanced, and stable tuning profiles.
 - [`AdaptiveContentType`](/api/index/type-aliases/AdaptiveContentType) for VOD, long-form, and live tuning.
 - [`AdaptivePlaybackInfo`](/api/index/interfaces/AdaptivePlaybackInfo), [`AdaptiveVariant`](/api/index/interfaces/AdaptiveVariant), and [`AdaptiveQualitySelection`](/api/index/type-aliases/AdaptiveQualitySelection) for active stream and quality state.
 - [`AudioEngineAdapter`](/api/index/interfaces/AudioEngineAdapter) for extension points that add protocol engines.

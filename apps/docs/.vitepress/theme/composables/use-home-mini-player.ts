@@ -17,10 +17,11 @@ export function useHomeMiniPlayer() {
     analyzer: { fftSize: 1024 },
   })
 
-  const isReady = shallowRef(false)
   const isBusy = shallowRef(false)
   const isPaused = shallowRef(true)
-  const playerState = shallowRef('idle')
+  const playerState = shallowRef(player.getState())
+  const isLoading = computed(() => playerState.value === 'idle' || playerState.value === 'loading')
+  let isDisposed = false
 
   const coverThumbUrl = computed(() => demoCoverThumbUrl(defaultTrack.coverThumb))
 
@@ -29,24 +30,33 @@ export function useHomeMiniPlayer() {
     playerState.value = player.getState()
   }
 
-  async function togglePlayback(): Promise<void> {
-    if (isBusy.value || !isReady.value) {
+  async function controlPlayback(): Promise<void> {
+    if (isBusy.value || isDisposed) {
       return
     }
 
     isBusy.value = true
 
     try {
-      if (player.isPaused()) {
+      // AI modified: use the same load path on mount and when the listener retries a failed sample.
+      if (playerState.value === 'idle' || playerState.value === 'error') {
+        await player.load()
+      }
+      else if (player.isPaused()) {
         await player.play()
       }
       else {
         player.pause()
       }
     }
+    catch {
+      // The player publishes the failure through statechange. Disposal can also abort a pending operation.
+    }
     finally {
-      syncPlaybackFlags()
-      isBusy.value = false
+      if (!isDisposed) {
+        syncPlaybackFlags()
+        isBusy.value = false
+      }
     }
   }
 
@@ -68,23 +78,22 @@ export function useHomeMiniPlayer() {
     player.on('pause', syncPlaybackFlags)
     player.on('play', syncPlaybackFlags)
 
-    await player.load()
-    syncPlaybackFlags()
-    isReady.value = true
+    await controlPlayback()
   })
 
   onUnmounted(() => {
+    isDisposed = true
     player.dispose()
   })
 
   return {
     defaultTrack,
     coverThumbUrl,
-    isReady,
+    isLoading,
     isBusy,
     isPaused,
     playerState,
-    togglePlayback,
+    controlPlayback,
   }
 }
 

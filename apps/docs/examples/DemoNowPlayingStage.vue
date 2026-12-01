@@ -16,13 +16,14 @@ const {
   activeCoverThumbUrl,
   activeFormatGroup,
   activeTrack,
+  isCatalogSource,
   adaptiveBitrateLabel,
   adaptiveImplementationLabel,
   playerState,
 } = demo
 
 const metaItems = computed(() => [
-  activeFormatGroup.value.label,
+  ...(isCatalogSource.value ? [activeFormatGroup.value.label] : []),
   adaptiveImplementationLabel.value,
   adaptiveBitrateLabel.value,
   playerState.value,
@@ -34,6 +35,7 @@ const metaItems = computed(() => [
     <!-- AI modified: tighter now-playing stage makes the analyzer feel attached to the active track. -->
     <div class="gaudio-studio__track-stage">
       <img
+        v-if="isCatalogSource"
         :src="activeCoverThumbUrl"
         :alt="`${activeTrack.title} cover art`"
         class="gaudio-studio__cover"
@@ -47,9 +49,9 @@ const metaItems = computed(() => [
           {{ text.studio.nowPlaying }}
         </p>
         <h2 class="gaudio-studio__track-title" style="color: var(--gaudio-studio-text)">
-          {{ activeTrack.title }}
+          {{ isCatalogSource ? activeTrack.title : text.controls.sourceUrl }}
         </h2>
-        <p class="truncate text-sm sm:text-base" style="color: var(--gaudio-studio-text-muted)">
+        <p v-if="isCatalogSource" class="truncate text-sm sm:text-base" style="color: var(--gaudio-studio-text-muted)">
           {{ activeTrack.artist }}
         </p>
         <div class="mt-2 flex flex-wrap gap-1.5">

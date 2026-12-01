@@ -1,13 +1,13 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { AdaptivePlaybackPreset } from './index'
+import { AdaptivePlaybackPresets } from './index'
 
 const projectRoot = resolve(import.meta.dirname, '..')
 
 describe('package exports', () => {
   it('exports adaptive playback presets from the root entry', () => {
-    expect(AdaptivePlaybackPreset).toEqual({
+    expect(AdaptivePlaybackPresets).toEqual({
       FastStart: 'fast-start',
       Balanced: 'balanced',
       Stable: 'stable',

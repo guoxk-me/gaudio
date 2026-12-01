@@ -104,39 +104,13 @@ await player.selectAudioTrack('en', {
 
 ## 签名 URL source
 
+运行此示例需要安装 `gaudio` 和 `hls.js`。
+
+<<< @/examples/signed-audio-player.ts
+
 ```ts
-import { AudioPlayer } from 'gaudio'
-
-interface SignedAudioUrl {
-  url: string
-  expiresAt: number
-}
-
-const signedSource = {
-  kind: 'url' as const,
-  protocol: 'hls' as const,
-  mimeType: 'application/vnd.apple.mpegurl',
-  async open() {
-    const signedAudioUrl = await fetch('/api/audio-url', {
-      credentials: 'include',
-    }).then(async (response) => {
-      if (!response.ok) {
-        throw new Error('Failed to create signed audio URL')
-      }
-
-      return await response.json() as SignedAudioUrl
-    })
-
-    return { url: signedAudioUrl.url }
-  },
-  async close() {
-    await fetch('/api/audio-url/release', { method: 'POST' }).catch(() => {})
-  },
-}
-
-const player = new AudioPlayer({
-  source: signedSource,
-})
+const player = createSignedAudioPlayer()
+await player.load()
 ```
 
 这个 source 会在每次 load 前刷新顶层 URL。如果 HLS 或 DASH manifest 内部的 segment 请求也需要鉴权，需要通过 `createHlsAdapter({ config })` 或 `createDashAdapter({ settings })` 配置所选 vendor。
@@ -166,19 +140,19 @@ async function previewAudioFile(file: File) {
 ## 带手动音质的 HLS 和 DASH 播放器
 
 ```ts
-import { AdaptivePlaybackPreset, AudioPlayer } from 'gaudio'
+import { AdaptivePlaybackPresets, AudioPlayer } from 'gaudio'
 import { createDashAdapter } from 'gaudio/dash'
 import { createHlsAdapter } from 'gaudio/hls'
 
 const hlsAdapter = createHlsAdapter({
   playbackStrategy: 'hls-first',
   contentType: 'vod',
-  preset: AdaptivePlaybackPreset.Balanced,
+  preset: AdaptivePlaybackPresets.Balanced,
 })
 
 const dashAdapter = createDashAdapter({
   contentType: 'vod',
-  preset: AdaptivePlaybackPreset.Balanced,
+  preset: AdaptivePlaybackPresets.Balanced,
 })
 
 const player = new AudioPlayer({
@@ -216,13 +190,13 @@ await player.setAdaptiveQuality('auto')
 ## 直播流 profile
 
 ```ts
-import { AdaptivePlaybackPreset, AudioPlayer } from 'gaudio'
+import { AdaptivePlaybackPresets, AudioPlayer } from 'gaudio'
 import { createHlsAdapter } from 'gaudio/hls'
 
 const hlsAdapter = createHlsAdapter({
   playbackStrategy: 'hls-first',
   contentType: 'live',
-  preset: AdaptivePlaybackPreset.FastStart,
+  preset: AdaptivePlaybackPresets.FastStart,
   config: {
     liveSyncDurationCount: 3,
     liveMaxLatencyDurationCount: 6,
@@ -245,7 +219,7 @@ player.on('streamerror', ({ category, isFatal, code }) => {
 await player.load()
 ```
 
-直播行为必须来自 `hls.js` settings 时，使用 `hls-first` 或 `hls-only`。原生 HLS 由浏览器接管，不会应用 `hls.js` 构造配置。
+`hls-first` 允许回退到原生 HLS。直播流必须采用这些 `hls.js` 参数时，请使用 `hls-only`。
 
 ## 运行时自适应调优
 

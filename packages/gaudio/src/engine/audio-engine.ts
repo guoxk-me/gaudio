@@ -55,6 +55,8 @@ export interface AudioEngineEvents {
   adaptivechange: AdaptivePlaybackInfo
   /** Emitted when an adaptive manifest and its variants have loaded. */
   manifestloaded: AdaptiveManifestUpdate
+  /** Updated list of available variants after a loaded manifest changes. */
+  variantschange: readonly AdaptiveVariant[]
   /** Emitted when adaptive bitrate selection changes variants. */
   variantchange: AdaptiveVariantUpdate
   /** Emitted before an adaptive media segment starts loading. */
@@ -87,6 +89,7 @@ export const audioEngineEventNames = [
   'ratechange',
   'adaptivechange',
   'manifestloaded',
+  'variantschange',
   'variantchange',
   'segmentloadstart',
   'segmentloaded',
@@ -115,6 +118,8 @@ export interface AudioEngine {
   seek: (seconds: number) => Promise<void>
   /** @param seconds Target playback position in seconds for the optimized seek path. */
   fastSeek: (seconds: number) => Promise<void>
+  /** Applies a caller-selected CORS mode before loading media. */
+  setCrossOrigin?: (mode: 'anonymous' | 'use-credentials' | null) => void
   /** @param preload Browser preload hint for current and future sources. */
   setPreload: (preload: PreloadMode) => void
   /** Returns the current browser preload hint. */

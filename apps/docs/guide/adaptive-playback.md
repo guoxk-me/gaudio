@@ -11,22 +11,24 @@ pnpm add gaudio hls.js
 pnpm add gaudio dashjs
 ```
 
+By default both adapters import the installed peer on demand. After a download failure, call `load()` again. Browsers can remember failed module URLs. For reliable same-page recovery, pass `loadRuntime(attempt)` to the adapter and have your deployment select a fresh, authorized module URL on retry. The first attempt is 0. Signed URLs and integrity metadata remain under your loader's control.
+
 ## Register adapters
 
 ```ts
-import { AdaptivePlaybackPreset, AudioPlayer } from 'gaudio'
+import { AdaptivePlaybackPresets, AudioPlayer } from 'gaudio'
 import { createDashAdapter } from 'gaudio/dash'
 import { createHlsAdapter } from 'gaudio/hls'
 
 const hlsAdapter = createHlsAdapter({
   playbackStrategy: 'native-first',
   contentType: 'vod',
-  preset: AdaptivePlaybackPreset.Balanced,
+  preset: AdaptivePlaybackPresets.Balanced,
 })
 
 const dashAdapter = createDashAdapter({
   contentType: 'vod',
-  preset: AdaptivePlaybackPreset.Balanced,
+  preset: AdaptivePlaybackPresets.Balanced,
 })
 
 const player = new AudioPlayer({
@@ -46,8 +48,8 @@ GAudio selects an engine in this order:
 | Priority | Source metadata | Result |
 | --- | --- | --- |
 | 1 | Explicit `protocol` on `AudioSourceDescription` or custom `AudioSource` | Uses `media`, `hls`, or `dash` exactly as requested. |
-| 2 | Known MIME type | HLS MIME types select `hls`; `application/dash+xml` selects `dash`. |
-| 3 | URL pathname extension | `.m3u8` selects `hls`; `.mpd` selects `dash`; query strings and fragments are ignored. |
+| 2 | Known MIME type | `application/vnd.apple.mpegurl`, `audio/mpegurl` and `application/x-mpegurl` select HLS. `application/dash+xml` selects DASH. |
+| 3 | URL pathname extension | `.m3u8` and `.m3u` select HLS. `.mpd` selects DASH. Query strings and fragments are ignored. |
 | 4 | No match | Falls back to the built-in media element engine. |
 
 Use explicit metadata for signed URLs, CDN routing URLs, or extensionless endpoints:
@@ -66,7 +68,7 @@ If a source selects `hls` or `dash` without a registered adapter, loading fails 
 
 ```ts
 const hlsAdapter = createHlsAdapter({
-  preset: AdaptivePlaybackPreset.Stable,
+  preset: AdaptivePlaybackPresets.Stable,
   contentType: 'long-form',
   playbackStrategy: 'hls-first',
   config: {
@@ -92,7 +94,7 @@ Strategies are deterministic:
 | Strategy | Behavior |
 | --- | --- |
 | `native-first` | Use native HLS when available, otherwise use `hls.js`. |
-| `hls-first` | Use `hls.js` when supported, otherwise use native HLS. |
+| `hls-first` | Prefer `hls.js`. If the module fails to load or reports no support, use native HLS when available. |
 | `native-only` | Use only native HLS, otherwise fail with `PROTOCOL_UNSUPPORTED`. |
 | `hls-only` | Use only `hls.js`, otherwise fail with `PROTOCOL_UNSUPPORTED`. |
 
@@ -104,7 +106,7 @@ HLS request policy overrides are recursively merged. Changing one retry value ke
 
 ```ts
 const dashAdapter = createDashAdapter({
-  preset: AdaptivePlaybackPreset.FastStart,
+  preset: AdaptivePlaybackPresets.FastStart,
   contentType: 'live',
   settings: {
     streaming: {
@@ -131,7 +133,7 @@ DASH settings are merged recursively and passed through dash.js `updateSettings(
 
 ## Playback presets
 
-Both adaptive adapters use `AdaptivePlaybackPreset.Balanced` when no preset is specified.
+Both adaptive adapters use `AdaptivePlaybackPresets.Balanced` when no preset is specified.
 
 | Preset | Intended use | Buffer behavior | Network behavior |
 | --- | --- | --- | --- |
@@ -184,7 +186,7 @@ Presets configure audio VOD buffering, memory limits, ABR estimation, request ti
 | `'long-form'` | Audiobooks, long podcasts, archival programs, and multi-hour media | Larger forward and back buffers, larger memory cap, longer segment timeout, more segment retries | Larger top-quality and retained buffers, lower long-form threshold, longer segment timeout, more segment retries |
 | `'live'` | Live radio, rolling HLS/DASH events, and DVR-like streams | Enables low-latency mode, short forward buffer, bounded live back buffer, stronger playlist/segment retry policy | Enables suggested live delay, live catch-up, short forward buffer, retained DVR buffer, stronger MPD/segment retries |
 
-For HLS, native browser playback ignores `hls.js` constructor settings. Use `playbackStrategy: 'hls-first'` or `'hls-only'` when you need the live or long-form HLS tuning to be enforced by `hls.js`.
+Use `playbackStrategy: 'hls-only'` when live or long-form playback requires specific `hls.js` settings. With `hls-first`, a native fallback uses the browser's own settings.
 
 Icecast and Shoutcast streams that browser media elements can play should use the normal `media` path today. Dedicated Icecast/Shoutcast metadata and reconnect helpers are a separate future adapter concern.
 

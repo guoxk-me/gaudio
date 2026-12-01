@@ -104,39 +104,13 @@ Use alternate audio tracks when each language or companion track shares the same
 
 ## Signed URL source
 
+Install `gaudio` and `hls.js` for this example.
+
+<<< @/examples/signed-audio-player.ts
+
 ```ts
-import { AudioPlayer } from 'gaudio'
-
-interface SignedAudioUrl {
-  url: string
-  expiresAt: number
-}
-
-const signedSource = {
-  kind: 'url' as const,
-  protocol: 'hls' as const,
-  mimeType: 'application/vnd.apple.mpegurl',
-  async open() {
-    const signedAudioUrl = await fetch('/api/audio-url', {
-      credentials: 'include',
-    }).then(async (response) => {
-      if (!response.ok) {
-        throw new Error('Failed to create signed audio URL')
-      }
-
-      return await response.json() as SignedAudioUrl
-    })
-
-    return { url: signedAudioUrl.url }
-  },
-  async close() {
-    await fetch('/api/audio-url/release', { method: 'POST' }).catch(() => {})
-  },
-}
-
-const player = new AudioPlayer({
-  source: signedSource,
-})
+const player = createSignedAudioPlayer()
+await player.load()
 ```
 
 This refreshes the top-level URL before each load. For HLS or DASH manifests whose segment requests also need authentication, configure the selected vendor through `createHlsAdapter({ config })` or `createDashAdapter({ settings })`.
@@ -166,19 +140,19 @@ async function previewAudioFile(file: File) {
 ## HLS and DASH player with manual quality
 
 ```ts
-import { AdaptivePlaybackPreset, AudioPlayer } from 'gaudio'
+import { AdaptivePlaybackPresets, AudioPlayer } from 'gaudio'
 import { createDashAdapter } from 'gaudio/dash'
 import { createHlsAdapter } from 'gaudio/hls'
 
 const hlsAdapter = createHlsAdapter({
   playbackStrategy: 'hls-first',
   contentType: 'vod',
-  preset: AdaptivePlaybackPreset.Balanced,
+  preset: AdaptivePlaybackPresets.Balanced,
 })
 
 const dashAdapter = createDashAdapter({
   contentType: 'vod',
-  preset: AdaptivePlaybackPreset.Balanced,
+  preset: AdaptivePlaybackPresets.Balanced,
 })
 
 const player = new AudioPlayer({
@@ -216,13 +190,13 @@ Manual selection works when the active vendor exposes quality controls. Browser-
 ## Live stream profile
 
 ```ts
-import { AdaptivePlaybackPreset, AudioPlayer } from 'gaudio'
+import { AdaptivePlaybackPresets, AudioPlayer } from 'gaudio'
 import { createHlsAdapter } from 'gaudio/hls'
 
 const hlsAdapter = createHlsAdapter({
   playbackStrategy: 'hls-first',
   contentType: 'live',
-  preset: AdaptivePlaybackPreset.FastStart,
+  preset: AdaptivePlaybackPresets.FastStart,
   config: {
     liveSyncDurationCount: 3,
     liveMaxLatencyDurationCount: 6,
@@ -245,7 +219,7 @@ player.on('streamerror', ({ category, isFatal, code }) => {
 await player.load()
 ```
 
-Use `hls-first` or `hls-only` when the live behavior must come from `hls.js` settings. Native HLS is browser-owned and does not apply `hls.js` constructor config.
+`hls-first` allows native fallback. Use `hls-only` when the stream requires these `hls.js` live settings.
 
 ## Runtime adaptive tuning
 

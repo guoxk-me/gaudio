@@ -37,20 +37,18 @@ const analyzerSummary = computed(() => [
 
 let animationId = 0
 
-function cssVariableColor(canvas: HTMLCanvasElement, name: string, fallbackColor: string): string {
-  return getComputedStyle(canvas.closest('.gaudio-studio') ?? canvas).getPropertyValue(name).trim() || fallbackColor
-}
-
 function analyzerPalette(canvas: HTMLCanvasElement): AnalyzerPalette {
+  const style = getComputedStyle(canvas.closest('.gaudio-studio') ?? canvas)
+  const color = (name: string, fallback: string): string => style.getPropertyValue(name).trim() || fallback
   return {
-    canvas: cssVariableColor(canvas, '--gaudio-studio-canvas', '#edf6fa'),
-    grid: cssVariableColor(canvas, '--gaudio-studio-canvas-grid', 'rgba(8, 35, 60, 0.14)'),
-    soft: cssVariableColor(canvas, '--gaudio-studio-canvas-soft', 'rgba(0, 109, 151, 0.22)'),
-    line: cssVariableColor(canvas, '--gaudio-studio-canvas-line', '#007f9a'),
-    meterLow: cssVariableColor(canvas, '--gaudio-studio-canvas-meter-low', '#b9dfe8'),
-    meterMid: cssVariableColor(canvas, '--gaudio-studio-canvas-meter-mid', '#2f98ad'),
-    meterHigh: cssVariableColor(canvas, '--gaudio-studio-canvas-meter-high', '#005f86'),
-    text: cssVariableColor(canvas, '--gaudio-studio-text-muted', '#496879'),
+    canvas: color('--gaudio-studio-canvas', '#edf6fa'),
+    grid: color('--gaudio-studio-canvas-grid', 'rgba(8, 35, 60, 0.14)'),
+    soft: color('--gaudio-studio-canvas-soft', 'rgba(0, 109, 151, 0.22)'),
+    line: color('--gaudio-studio-canvas-line', '#007f9a'),
+    meterLow: color('--gaudio-studio-canvas-meter-low', '#b9dfe8'),
+    meterMid: color('--gaudio-studio-canvas-meter-mid', '#2f98ad'),
+    meterHigh: color('--gaudio-studio-canvas-meter-high', '#005f86'),
+    text: color('--gaudio-studio-text-muted', '#496879'),
   }
 }
 
@@ -170,15 +168,20 @@ function paintLevelMeters(context: CanvasRenderingContext2D, dimensions: CanvasD
   const meterTop = height * 0.18
   const meterWidth = Math.max(8, width * 0.012)
   const meterHeight = height * 0.7
-  const midpoint = Math.floor(waveformSamples.length / 2)
-  const leftEnergy = waveformSamples.slice(0, midpoint).reduce((sum, sample) => sum + Math.abs(sample - 128), 0) / midpoint
-  const rightEnergy = waveformSamples.slice(midpoint).reduce((sum, sample) => sum + Math.abs(sample - 128), 0) / midpoint
-  const levels = [Math.min(1, leftEnergy / 64), Math.min(1, rightEnergy / 64)]
+  // AI modified: this waveform is a mono mix. Both meters measure the same window.
+  let squaredAmplitude = 0
+  let peak = 0
+  for (const sample of waveformSamples) {
+    const amplitude = Math.abs(sample - 128) / 128
+    squaredAmplitude += amplitude * amplitude
+    peak = Math.max(peak, amplitude)
+  }
+  const levels = [Math.sqrt(squaredAmplitude / waveformSamples.length), peak]
 
   context.fillStyle = palette.text
   context.font = `${Math.max(10, Math.round(width / 110))}px ui-monospace, SFMono-Regular, Consolas, monospace`
-  context.fillText('L', meterLeft, meterTop - 12)
-  context.fillText('R', meterLeft + meterWidth * 2.3, meterTop - 12)
+  context.fillText('RMS', meterLeft, meterTop - 12)
+  context.fillText('PK', meterLeft + meterWidth * 2.3, meterTop - 12)
 
   levels.forEach((level, meterIndex) => {
     const xPosition = meterLeft + meterIndex * meterWidth * 2.3
@@ -206,6 +209,13 @@ function paintLevelMeters(context: CanvasRenderingContext2D, dimensions: CanvasD
   })
 }
 
+const frequencyBuffer = new Uint8Array(128)
+const waveformBuffer = new Uint8Array(256)
+let dimensions: CanvasDimensions
+let palette: AnalyzerPalette
+let resizeObserver: ResizeObserver
+let themeObserver: MutationObserver
+
 function paintAnalyzerFrame(): void {
   const canvas = analyzerCanvas.value
   const context = canvasContext()
@@ -215,8 +225,6 @@ function paintAnalyzerFrame(): void {
     return
   }
 
-  const dimensions = canvasDimensions(canvas)
-  const palette = analyzerPalette(canvas)
   const analyzer = props.demo.playerAnalyzer()
 
   if (!analyzer) {
@@ -225,12 +233,12 @@ function paintAnalyzerFrame(): void {
     return
   }
 
-  const frequencySamples = analyzer.getFrequencyData({ binCount: 128 })
-  const waveformSamples = analyzer.getWaveformData({ sampleCount: 256 })
+  const frequencySamples = analyzer.getFrequencyData({ target: frequencyBuffer })
+  const waveformSamples = analyzer.getWaveformData({ target: waveformBuffer })
   const peakSample = frequencySamples.reduce((peak, sample) => Math.max(peak, sample), 0)
   const peakIndex = frequencySamples.findIndex(sample => sample === peakSample)
   const averageEnergy = frequencySamples.reduce((sum, sample) => sum + sample, 0) / frequencySamples.length
-  const peakFrequency = Math.round((peakIndex / frequencySamples.length) * 20000)
+  const peakFrequency = Math.round(peakIndex * analyzer.binWidthHz)
 
   paintAnalyzerBackground(context, dimensions, palette)
   paintWaveform(context, dimensions, waveformSamples, palette)
@@ -245,10 +253,29 @@ function paintAnalyzerFrame(): void {
 }
 
 onMounted(() => {
+  const canvas = analyzerCanvas.value
+  if (!canvas) {
+    return
+  }
+  // AI modified: canvas geometry and theme colors only need refreshing when the layout or theme changes.
+  const resize = (): void => {
+    dimensions = canvasDimensions(canvas)
+  }
+  const refreshPalette = (): void => {
+    palette = analyzerPalette(canvas)
+  }
+  resize()
+  refreshPalette()
+  resizeObserver = new ResizeObserver(resize)
+  resizeObserver.observe(canvas)
+  themeObserver = new MutationObserver(refreshPalette)
+  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] })
   animationId = window.requestAnimationFrame(paintAnalyzerFrame)
 })
 
 onUnmounted(() => {
+  resizeObserver?.disconnect()
+  themeObserver?.disconnect()
   window.cancelAnimationFrame(animationId)
 })
 </script>

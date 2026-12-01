@@ -1,20 +1,13 @@
 // @env browser
 
-import type { MediaPlayerClass, MediaPlayerEvents } from 'dashjs'
-import type { DashAdapterOptions, DashAudioAdapter } from './dash-audio-adapter'
+import type { DashAdapterOptions, DashAudioAdapter, DashRuntime } from './dash-audio-adapter'
+import { lazyRuntime } from '../lazy-runtime'
 import { DashAudioAdapterImpl } from './dash-audio-adapter'
 
 export type { DashAdapterOptions, DashAudioAdapter } from './dash-audio-adapter'
 export type { MediaPlayerClass, MediaPlayerSettingClass } from 'dashjs'
 
-type DashModule = typeof import('dashjs')
-
-interface DashRuntime {
-  createDashPlayer: () => MediaPlayerClass
-  events: MediaPlayerEvents
-}
-
-let dashRuntimePromise: Promise<DashRuntime> | undefined
+const importDash = lazyRuntime(() => import('dashjs'))
 
 function hasMediaSourceSupport(): boolean {
   const mediaGlobal = globalThis as typeof globalThis & {
@@ -26,12 +19,14 @@ function hasMediaSourceSupport(): boolean {
     || typeof mediaGlobal.WebKitMediaSource !== 'undefined'
 }
 
-async function loadDashRuntime(): Promise<DashRuntime> {
-  dashRuntimePromise ??= import('dashjs').then((dashModule: DashModule) => ({
+async function loadDashRuntime(importModule: typeof importDash): Promise<DashRuntime> {
+  // AI modified: keep the optional import lazy and allow a failed chunk request to retry.
+  const dashModule = await importModule()
+  return {
     createDashPlayer: () => dashModule.MediaPlayer().create(),
     events: dashModule.MediaPlayer.events,
-  }))
-  return dashRuntimePromise
+    errors: dashModule.MediaPlayer.errors,
+  }
 }
 
 /**
@@ -43,9 +38,10 @@ async function loadDashRuntime(): Promise<DashRuntime> {
  * @returns A reusable DASH adapter. One adapter can be owned by only one active player router.
  */
 export function createDashAdapter(options: DashAdapterOptions = {}): DashAudioAdapter {
+  const importModule = options.loadRuntime ? lazyRuntime(options.loadRuntime) : importDash
   return new DashAudioAdapterImpl(options, {
     audioElementFactory: () => new Audio(),
-    loadDashRuntime,
+    loadDashRuntime: () => loadDashRuntime(importModule),
     isDashSupported: hasMediaSourceSupport,
   })
 }
