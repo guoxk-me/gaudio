@@ -1,0 +1,11 @@
+name: Start audio output for browser tests
+description: Start PulseAudio on the Ubuntu runner and verify its default sink.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        # AI modified: Firefox needs an audio output even on runners without sound hardware.
+        sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
+        pulseaudio --start --exit-idle-time=-1
+        pactl get-default-sink

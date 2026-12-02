@@ -55,6 +55,7 @@ jobs:
           DOCS_BASE: /
           DOCS_SITE_URL: ${{ vars.DOCS_SITE_URL || 'https://gaudio.example/' }}
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - uses: ./.github/actions/start-audio
       # AI modified: core media regressions run independently of documentation UI tests.
       - run: pnpm run test:browser:core
       - run: pnpm --filter @gaudio/docs e2e
