@@ -235,7 +235,8 @@ describe('documentation application', () => {
     expect(packageJson.scripts).toHaveProperty('dev')
     expect(packageJson.scripts).toHaveProperty('lint')
     expect(packageJson.scripts).toHaveProperty('test')
-    expect(packageJson.scripts).toHaveProperty('typecheck')
+    // AI modified: Nuxt enumerates generated API routes during type checking on a fresh checkout.
+    expect(packageJson.scripts?.typecheck).toBe('pnpm run api && nuxt typecheck')
     expect(nuxtConfig).toContain('import { docsBase } from \'./lib/docs-base.ts\'')
     expect(docsBaseConfiguration).toContain('process.env.DOCS_BASE ?? \'/gaudio/\'')
     expect(docsBaseConfiguration).toContain('export function resolveDocsBase(configuredBase: string): string')
