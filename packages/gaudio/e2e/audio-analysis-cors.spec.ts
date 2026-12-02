@@ -92,6 +92,7 @@ test.beforeAll(async () => {
             const player = new AudioPlayer({
               source: mode === 'redirect' ? '/redirect.wav' : '${mediaOrigin}/audio.wav?mode=' + mode,
               analyzer: mode !== 'plain',
+              loop: true,
               ...(mode === 'credentials' ? { crossOrigin: 'use-credentials' } : {}),
             })
             let evidence
@@ -99,7 +100,9 @@ test.beforeAll(async () => {
               await player.load()
               await player.play()
               let peak = 0
-              for (let frame = 0; frame < 120; frame++) {
+              // AI modified: allow audio startup time independently of the display refresh rate.
+              const deadline = performance.now() + 8000
+              while (performance.now() < deadline) {
                 await new Promise(requestAnimationFrame)
                 const samples = player.getAnalyzer()?.getWaveformData()
                 if (samples) peak = Math.max(...samples.map(sample => Math.abs(sample - 128)))

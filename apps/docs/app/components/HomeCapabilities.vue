@@ -4,10 +4,10 @@ import { Activity, ArrowUpRight, Cable, SlidersHorizontal, Unplug } from '@lucid
 const { isChinese } = useDocumentationLocale()
 // AI modified: group APIs by the developer's adoption flow instead of protocol silos.
 const capabilityGroups = computed(() => [
-  { icon: Cable, name: 'Connect', title: isChinese.value ? '从你的音频开始。' : 'Start with your source.', body: isChinese.value ? '文件、URL、播放列表或自适应流。使用产品需要的来源。' : 'A file, a URL, a playlist, or an adaptive stream. Bring the source your product needs.', code: "player.setSource(source)", path: '/guide/configuration#source' },
+  { icon: Cable, name: 'Connect', title: isChinese.value ? '从你的音频开始。' : 'Start with your source.', body: isChinese.value ? '文件、URL、播放列表或自适应流。使用产品需要的来源。' : 'A file, a URL, a playlist, or an adaptive stream. Bring the source your product needs.', code: 'player.setSource(source)', path: isChinese.value ? '/guide/configuration#source-配置' : '/guide/configuration#source-configuration' },
   { icon: SlidersHorizontal, name: 'Control', title: isChinese.value ? '控制每一次播放。' : 'Make playback yours.', body: isChinese.value ? '播放、暂停、跳转、倍速和队列。构建你自己的 UI。' : 'Play, pause, seek, change speed, and manage a queue. Create your own interface.', code: 'await player.play()', path: '/guide/configuration' },
-  { icon: Activity, name: 'Observe', title: isChinese.value ? '知道正在发生什么。' : 'Know what is happening.', body: isChinese.value ? '用强类型事件、状态、错误码和真实频谱驱动界面。' : 'Drive your UI with typed events, playback state, stable errors, and real spectrum data.', code: "player.on('statechange', onState)", path: '/guide/events' },
-  { icon: Unplug, name: 'Extend', title: isChinese.value ? '需要时，再进一步。' : 'Go further, when you need.', body: isChinese.value ? '按需接入流媒体适配器、Media Session 和 Web Audio 分析器。' : 'Add streaming adapters, Media Session, and Web Audio analysis on your terms.', code: "import { createHlsAdapter } from 'gaudio/hls'", path: '/guide/adaptive-playback' },
+  { icon: Activity, name: 'Observe', title: isChinese.value ? '知道正在发生什么。' : 'Know what is happening.', body: isChinese.value ? '用强类型事件、状态、错误码和真实频谱驱动界面。' : 'Drive your UI with typed events, playback state, stable errors, and real spectrum data.', code: 'player.on(\'statechange\', onState)', path: '/guide/events' },
+  { icon: Unplug, name: 'Extend', title: isChinese.value ? '需要时，再进一步。' : 'Go further, when you need.', body: isChinese.value ? '按需接入流媒体适配器、Media Session 和 Web Audio 分析器。' : 'Add streaming adapters, Media Session, and Web Audio analysis on your terms.', code: 'import { createHlsAdapter } from \'gaudio/hls\'', path: '/guide/adaptive-playback' },
 ])
 </script>
 

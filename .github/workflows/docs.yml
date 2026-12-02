@@ -48,9 +48,12 @@ jobs:
       - run: pnpm --filter @gaudio/docs build:ssr
         env:
           DOCS_BASE: /
+          # AI modified: verify canonicals and the sitemap against the same root mount as Vercel.
+          DOCS_SITE_URL: ${{ vars.DOCS_SITE_URL || 'https://gaudio.example/' }}
       - run: pnpm run build
         env:
           DOCS_BASE: /
+          DOCS_SITE_URL: ${{ vars.DOCS_SITE_URL || 'https://gaudio.example/' }}
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       # AI modified: core media regressions run independently of documentation UI tests.
       - run: pnpm run test:browser:core

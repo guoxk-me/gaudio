@@ -7,7 +7,7 @@ const selectedSource = shallowRef<'native' | 'hls' | 'dash'>('native')
 const isExpanded = shallowRef(false)
 const sources = ['native', 'hls', 'dash'] as const
 const runtimeLabel = computed(() => selectedSource.value === 'native' ? 'HTMLAudioElement' : selectedSource.value === 'hls' ? 'hls.js / native HLS' : 'dash.js')
-const importLabel = computed(() => selectedSource.value === 'native' ? "import { AudioPlayer } from 'gaudio'" : selectedSource.value === 'hls' ? "import { createHlsAdapter } from 'gaudio/hls'" : "import { createDashAdapter } from 'gaudio/dash'")
+const importLabel = computed(() => selectedSource.value === 'native' ? 'import { AudioPlayer } from \'gaudio\'' : selectedSource.value === 'hls' ? 'import { createHlsAdapter } from \'gaudio/hls\'' : 'import { createDashAdapter } from \'gaudio/dash\'')
 // AI modified: selecting a source explains runtime routing without pretending to play another stream.
 </script>
 

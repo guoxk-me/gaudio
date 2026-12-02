@@ -18,9 +18,11 @@ const code = computed(() => {
       ? `import { createDashAdapter } from 'gaudio/dash'\n\nconst player = new AudioPlayer({\n  source: ${source},\n  adapters: [createDashAdapter()],\n})`
       : props.recipe === 'playlist'
         ? `\nconst player = new AudioPlayer()\n\nplayer.setPlaylist([\n  { source: ${source} },\n  { source: ${JSON.stringify(demoSampleUrl(publicAssetBase, 'mp3', demoTracks[1].id, '.mp3'))} },\n])`
-        : `\nconst player = new AudioPlayer({\n  source: ${source},${props.recipe === 'analyzer' ? '\n  analyzer: { fftSize: 2048 },' : props.recipe === 'media-session' ? "\n  mediaSession: {\n    metadata: { title: 'Aurora Loop', artist: 'GAudio' },\n  }," : ''}\n})`
-  const extra = props.recipe === 'playlist' ? "\n// Bind this to your Next button.\nconst next = () => player.next({ autoplay: true })"
-    : props.recipe === 'analyzer' ? "\n// Read these samples in your animation loop.\nconst readSpectrum = () => player.getAnalyzer()\n  ?.getFrequencyData({ binCount: 64 })"
+        : `\nconst player = new AudioPlayer({\n  source: ${source},${props.recipe === 'analyzer' ? '\n  analyzer: { fftSize: 2048 },' : props.recipe === 'media-session' ? '\n  mediaSession: {\n    metadata: { title: \'Aurora Loop\', artist: \'GAudio\' },\n  },' : ''}\n})`
+  const extra = props.recipe === 'playlist'
+    ? '\n// Bind this to your Next button.\nconst next = () => player.next({ autoplay: true })'
+    : props.recipe === 'analyzer'
+      ? '\n// Read these samples in your animation loop.\nconst readSpectrum = () => player.getAnalyzer()\n  ?.getFrequencyData({ binCount: 64 })'
       : props.recipe === 'media-session' ? '\n// OS media controls now share this lifecycle.' : ''
   return `import { AudioPlayer } from 'gaudio'\n${setup}\n\n// Call from a user interaction.\nconst play = async () => {\n  await player.play()\n}${extra}\n\n// Call when your view is removed.\nconst cleanup = () => player.dispose()`
 })

@@ -147,12 +147,15 @@ second
     expect(firstGeneration.attribution).not.toMatch(/[ \t]+$/m)
     const attributedPackages = attributedPackageIdentities(firstGeneration.attribution)
     expect(attributedPackages.size).toBe(Number(firstGeneration.attribution.match(/^Packages: (\d+)$/m)?.[1]))
-    expect(attributedPackages.has('@nuxt/content@3.15.2')).toBe(true)
+    // AI modified: check the exact installed runtimes after dependency upgrades.
+    for (const packageName of ['@nuxt/content', 'nuxt']) {
+      const manifest = JSON.parse(await readFile(resolve(docsRoot, 'node_modules', packageName, 'package.json'), 'utf8')) as { version: string }
+      expect(attributedPackages.has(`${packageName}@${manifest.version}`)).toBe(true)
+    }
     expect(firstGeneration.attribution).toContain('Package: @svta/cml-dash@')
     // AI modified: the generated notice covers Nuxt's shipped runtime, local search, and reviewed fonts.
     expect(firstGeneration.attribution).toContain('Package: @fontsource-variable/geist@5.3.0')
     expect(firstGeneration.attribution).toContain('Package: @fontsource-variable/geist-mono@5.3.0')
-    expect(firstGeneration.attribution).toContain('Package: @nuxt/content@3.15.2')
     expect(firstGeneration.attribution).toContain('Package: @nuxtjs/sitemap@8.3.4')
     expect(firstGeneration.attribution).toContain('Package: @sqlite.org/sqlite-wasm@3.53.0-build1')
     expect(firstGeneration.attribution).toContain('https://github.com/sqlite/sqlite-wasm/blob/3.53.0-build1/README.md#license')
@@ -160,7 +163,6 @@ second
     expect(firstGeneration.attribution).toContain('Package: hls.js@')
     expect(firstGeneration.attribution).toContain('Package: dashjs@')
     expect(firstGeneration.attribution).toContain('Package: tw-animate-css@')
-    expect(firstGeneration.attribution).toContain('Package: nuxt@4.5.2')
     expect(firstGeneration.attribution).not.toContain('Package: vitepress@')
     expect(firstGeneration.attribution).not.toContain('Package: @docsearch/css@')
     expect(firstGeneration.attribution).toContain('Package: vue@')

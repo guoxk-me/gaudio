@@ -24,7 +24,7 @@ describe('interactive audio example', () => {
       homeMiniPlayerComposable,
       demoUiStyles,
     ] = await Promise.all([
-      readFile(resolve(examplesRoot, '../app/components/ExamplesPage.vue'), 'utf8'),
+      readFile(resolve(examplesRoot, '../app/pages/player-studio.vue'), 'utf8'),
       readFile(resolve(examplesRoot, 'AudioPlayerDemo.vue'), 'utf8'),
       readFile(resolve(examplesRoot, 'DemoLibrarySidebar.vue'), 'utf8'),
       readFile(resolve(examplesRoot, 'DemoNowPlayingStage.vue'), 'utf8'),

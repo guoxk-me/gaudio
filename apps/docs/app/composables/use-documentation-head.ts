@@ -20,17 +20,8 @@ export function useDocumentationHead(options: DocumentationHeadOptions): void {
   const englishPath = computed(() => route.path === '/zh'
     ? '/'
     : route.path.startsWith('/zh/') ? route.path.slice('/zh'.length) : route.path)
-  const chinesePath = computed(() => {
-    if (route.path === '/player-studio') {
-      return '/zh/examples'
-    }
-
-    if (route.path === '/zh' || route.path.startsWith('/zh/')) {
-      return route.path
-    }
-
-    return route.path === '/' ? '/zh' : `/zh${route.path}`
-  })
+  // AI modified: translated pages, including Studio, use the matching path under /zh.
+  const chinesePath = computed(() => englishPath.value === '/' ? '/zh' : `/zh${englishPath.value}`)
 
   useSeoMeta({
     title: () => toValue(options.title),

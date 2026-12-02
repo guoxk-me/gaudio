@@ -8,7 +8,7 @@ const quickPaths = computed(() => [
   { index: '01', title: isChinese.value ? '快速开始' : 'Getting started', description: isChinese.value ? '安装并创建第一个 AudioPlayer。' : 'Install GAudio and create your first AudioPlayer.', path: isChinese.value ? '/zh/guide/getting-started' : '/guide/getting-started' },
   { index: '02', title: isChinese.value ? '场景示例' : 'Recipes', description: isChinese.value ? '复制 Playlist、签名 URL 与可视化方案。' : 'Copy playlists, signed URLs, and visualization patterns.', path: isChinese.value ? '/zh/guide/recipes' : '/guide/recipes' },
   { index: '03', title: isChinese.value ? 'API 参考' : 'API reference', description: isChinese.value ? '查找类、接口、方法和稳定错误码。' : 'Find classes, interfaces, methods, and stable error codes.', path: isChinese.value ? '/zh/api' : '/api' },
-  { index: '04', title: 'Player Studio', description: isChinese.value ? '在浏览器中验证真实播放链路。' : 'Validate real playback flows in the browser.', path: '/player-studio' },
+  { index: '04', title: 'Player Studio', description: isChinese.value ? '在浏览器中验证真实播放链路。' : 'Validate real playback flows in the browser.', path: isChinese.value ? '/zh/player-studio' : '/player-studio' },
 ])
 const learningPaths = computed(() => [
   { index: '01', title: isChinese.value ? '播放器基础' : 'Player foundations', description: isChinese.value ? '配置、播放控制、Source 输入与浏览器能力。' : 'Configuration, playback controls, sources, and browser capabilities.', count: isChinese.value ? '4 篇' : '4 guides', path: isChinese.value ? '/zh/guide/getting-started' : '/guide/getting-started' },

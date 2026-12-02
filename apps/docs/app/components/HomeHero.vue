@@ -16,7 +16,9 @@ async function copyInstall(): Promise<void> {
     copyStatus.value = 'failed'
   }
   clearTimeout(copyTimer)
-  copyTimer = setTimeout(() => { copyStatus.value = 'idle' }, 2000)
+  copyTimer = setTimeout(() => {
+    copyStatus.value = 'idle'
+  }, 2000)
 }
 
 // AI modified: the main CTA starts the same real player shown beside the product promise.

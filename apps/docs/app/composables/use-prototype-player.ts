@@ -33,7 +33,7 @@ export function usePrototypePlayer() {
   const events = shallowRef<PlaybackEvent[]>([])
   const isPlaying = computed(() => state.value === 'playing')
   const isMediaSessionSupported = shallowRef(false)
-  const spectrum = shallowRef<number[]>(Array.from({ length: 32 }, () => 0))
+  const spectrum = shallowRef<number[]>(Array.from<number>({ length: 32 }).fill(0))
   const silence = new Uint8Array(64)
   let player: AudioPlayer | undefined
   let generation = 0
@@ -71,7 +71,7 @@ export function usePrototypePlayer() {
     currentTime.value = 0
     duration.value = 0
     audioTracks.value = []
-    spectrum.value = Array.from({ length: 32 }, () => 0)
+    spectrum.value = Array.from<number>({ length: 32 }).fill(0)
   }
 
   async function openSource(source: PrototypeSource): Promise<void> {

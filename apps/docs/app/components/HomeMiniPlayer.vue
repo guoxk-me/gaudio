@@ -419,10 +419,7 @@ function toggleVolume(): void {
   white-space: nowrap;
 }
 
-.sonic-player__artist span {
-  opacity: 0.75;
-}
-
+/* AI modified: the filename inherits the artist text contrast in both themes. */
 .sonic-player__track-index {
   flex-shrink: 0;
   font-size: 9px;

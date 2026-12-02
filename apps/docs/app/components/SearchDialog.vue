@@ -38,7 +38,7 @@ let previouslyFocusedElement: HTMLElement | null = null
 const quickLinks = computed(() => [
   { title: isChinese.value ? '快速开始' : 'Getting Started', path: isChinese.value ? '/zh/guide/getting-started' : '/guide/getting-started', section: isChinese.value ? '指南' : 'Guide', description: isChinese.value ? '安装、浏览器能力与第一个播放器。' : 'Install, browser capabilities, and your first player.' },
   { title: 'AudioPlayer', path: isChinese.value ? '/zh/api/core/classes/AudioPlayer' : '/api/core/classes/AudioPlayer', section: 'API', description: isChinese.value ? '核心播放器类、方法与事件。' : 'Core player class, methods, and events.' },
-  { title: 'Player Studio', path: isChinese.value ? '/zh/examples' : '/player-studio', section: isChinese.value ? '交互示例' : 'Interactive', description: isChinese.value ? '使用真实音频验证完整播放链路。' : 'Validate the complete playback flow with real audio.' },
+  { title: 'Player Studio', path: isChinese.value ? '/zh/player-studio' : '/player-studio', section: isChinese.value ? '交互示例' : 'Interactive', description: isChinese.value ? '使用真实音频验证完整播放链路。' : 'Validate the complete playback flow with real audio.' },
 ])
 const results = computed<SearchDisplayResult[]>(() => query.value.trim() ? searchResults.value : quickLinks.value)
 

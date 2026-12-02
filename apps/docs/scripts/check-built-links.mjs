@@ -318,9 +318,7 @@ for (const pageFile of pageFiles) {
         ? pageFile.slice('zh/'.length)
         : pageFile
       const englishUrl = productionUrl(englishPageFile)
-      const chinesePageFile = englishPageFile === 'player-studio/index.html'
-        ? 'zh/examples/index.html'
-        : `zh/${englishPageFile}`
+      const chinesePageFile = `zh/${englishPageFile}`
       const expectedAlternates = new Map([
         ['en-US', englishUrl],
         ['zh-CN', productionUrl(chinesePageFile)],

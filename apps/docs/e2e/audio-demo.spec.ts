@@ -24,13 +24,15 @@ const escapedDocsBase = docsBase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const docsBaseUrlPattern = new RegExp(`${escapedDocsBase}$`)
 const documentationRoutes: DocumentationRoute[] = [
   // AI modified: localized player landmarks survive the homepage's Nuxt showcase layout changes.
-  { path: docsBase, readySelector: '[aria-label="GAudio homepage mini player"]' },
+  { path: docsBase, readySelector: '[aria-label="GAudio interactive player"]' },
   { path: docsRoute('guide/getting-started'), readySelector: '.prose' },
-  { path: docsRoute('examples/'), readySelector: '.gaudio-studio' },
+  { path: docsRoute('examples/'), readySelector: '.recipes-page' },
+  { path: docsRoute('player-studio/'), readySelector: '.gaudio-studio' },
   { path: docsRoute('api/'), readySelector: '.prose' },
-  { path: docsRoute('zh/'), readySelector: '[aria-label="GAudio 首页播放器"]' },
+  { path: docsRoute('zh/'), readySelector: '[aria-label="GAudio 交互播放器"]' },
   { path: docsRoute('zh/guide/getting-started'), readySelector: '.prose' },
-  { path: docsRoute('zh/examples/'), readySelector: '.gaudio-studio' },
+  { path: docsRoute('zh/examples/'), readySelector: '.recipes-page' },
+  { path: docsRoute('zh/player-studio/'), readySelector: '.gaudio-studio' },
   { path: docsRoute('zh/api/'), readySelector: '.prose' },
 ]
 
@@ -139,13 +141,17 @@ test('complete documentation pages remain accessible without horizontal overflow
   }
 
   if (testInfo.project.name === 'chromium') {
-    for (const documentationRoute of documentationRoutes.slice(0, 4)) {
+    for (const documentationRoute of documentationRoutes.filter(route => !route.path.includes('/zh/'))) {
       await openSettledDocumentationRoute(page, documentationRoute)
       // AI modified: exercise the current header's theme control while preserving the full dark-palette accessibility audit.
-      await page.getByRole('button', { name: 'Use dark mode', exact: true }).click()
+      await page.getByRole('combobox', { name: 'Color theme' }).selectOption('dark')
       await expect(page.locator('html')).toHaveClass(/dark/)
+      // AI modified: audit the selected palette after its background transitions finish.
+      await page.evaluate(() => Promise.allSettled(document.getAnimations()
+        .filter(animation => animation instanceof CSSTransition)
+        .map(transition => transition.finished)).then(() => undefined))
       await expectAccessible(page, 'body')
-      await page.getByRole('button', { name: 'Use light mode', exact: true }).click()
+      await page.getByRole('combobox', { name: 'Color theme' }).selectOption('light')
     }
 
     await openSettledDocumentationRoute(page, documentationRoutes[1])
@@ -154,14 +160,16 @@ test('complete documentation pages remain accessible without horizontal overflow
     // AI modified: prove the home landmark survives client-side Nuxt navigation without a reload.
     await page.getByRole('link', { name: 'GAudio home', exact: true }).first().click()
     await expect(page).toHaveURL(docsBaseUrlPattern)
-    await expect(page.locator('main .home-page')).toBeVisible()
+    await expect(page.locator('main .lifecycle-home')).toBeVisible()
     expect(await page.evaluate(() => performance.timeOrigin)).toBe(browserDocumentStartedAt)
     await expectAccessible(page, 'body')
 
     // AI modified: home-to-document client navigation must restore the named document region without a reload.
     await page.getByRole('navigation', { name: 'Primary navigation', exact: true })
-      .getByRole('link', { name: 'Start', exact: true })
+      .getByRole('link', { name: 'Docs', exact: true })
       .click()
+    await expect(page).toHaveURL(new RegExp(`${docsRoute('docs')}$`))
+    await page.locator('main').getByRole('link').filter({ hasText: 'Getting started' }).first().click()
     await expect(page).toHaveURL(new RegExp(`${docsRoute('guide/getting-started')}$`))
     await expect(page.locator('main .docs-layout')).toBeVisible()
     expect(await page.evaluate(() => performance.timeOrigin)).toBe(browserDocumentStartedAt)
@@ -204,12 +212,12 @@ test('localized not-found pages expose one main landmark without leaking it into
     await expect(page).toHaveURL(new RegExp(`${notFoundRoute.homePath.replace(/\/$/, '')}/?$`))
     await expect(page.locator('main, [role="main"]')).toHaveCount(1)
     // AI modified: settle the lazy home module before the next document navigation can abort its import.
-    await expect(page.getByRole('region', { name: /^GAudio (?:homepage mini player|首页播放器)$/ })).toBeVisible()
+    await expect(page.getByRole('region', { name: /^GAudio (?:interactive player|交互播放器)$/ })).toBeVisible()
   }
 })
 
 test('interactive audio demo exposes keyboard-accessible playback controls', async ({ page }, testInfo) => {
-  await page.goto(docsRoute('examples/'))
+  await page.goto(docsRoute('player-studio/'))
 
   await expect(page.getByRole('heading', { name: 'GAudio Player Studio' })).toBeVisible()
   const audioControls = page.getByRole('region', { name: 'Audio player controls' })
@@ -245,19 +253,19 @@ test('interactive audio demo exposes keyboard-accessible playback controls', asy
     const mobileNavigationButton = page.getByRole('button', { name: 'mobile navigation' })
     await expect(mobileNavigationButton).toBeVisible()
     await mobileNavigationButton.click()
-    // AI modified: the current mobile menu exposes Start and API instead of the former Examples entry.
+    // AI modified: the redesigned mobile navigation exposes both Docs and Studio.
     await expect(mobileNavigationButton).toHaveAttribute('aria-expanded', 'true')
     const mobileNavigation = page.getByRole('navigation', { name: 'Mobile navigation', exact: true })
-    await expect(mobileNavigation.getByRole('link', { name: 'Start', exact: true })).toBeVisible()
-    await expect(mobileNavigation.getByRole('link', { name: 'API', exact: true })).toBeVisible()
+    await expect(mobileNavigation.getByRole('link', { name: 'Docs', exact: true })).toBeVisible()
+    await expect(mobileNavigation.getByRole('link', { name: 'Player Studio', exact: true })).toBeVisible()
     await mobileNavigationButton.click()
     await expect(mobileNavigationButton).toHaveAttribute('aria-expanded', 'false')
     await expect(mobileNavigation).toBeHidden()
   }
   else {
-    // AI modified: hit-test the visible Start link so the header-over-demo check follows the current navigation.
+    // AI modified: hit-test the visible Docs link so the header-over-demo check follows the current navigation.
     const startLink = page.getByRole('navigation', { name: 'Primary navigation', exact: true })
-      .getByRole('link', { name: 'Start', exact: true })
+      .getByRole('link', { name: 'Docs', exact: true })
     await expect(startLink).toBeVisible()
     // AI modified: the current header scrolls with the page, so hit-testing requires it inside the viewport.
     await startLink.scrollIntoViewIfNeeded()
@@ -307,7 +315,7 @@ test('interactive audio demo exposes keyboard-accessible playback controls', asy
 })
 
 test('real media playback supports play, pause, resume, and stop', async ({ page }) => {
-  await page.goto(docsRoute('examples/'))
+  await page.goto(docsRoute('player-studio/'))
 
   const audioControls = page.getByRole('region', { name: 'Audio player controls' })
   const seekSlider = audioControls.getByRole('slider', { name: 'Seek' })
@@ -335,7 +343,7 @@ test('real media playback supports play, pause, resume, and stop', async ({ page
 
 test('player analyzer preview captures a non-silent signal from decoded media', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium', 'The public analyzer path is browser-independent and uses Chromium for deterministic sample evidence.')
-  await page.goto(docsRoute('examples/'))
+  await page.goto(docsRoute('player-studio/'))
 
   const audioControls = page.getByRole('region', { name: 'Audio player controls' })
   const seekSlider = audioControls.getByRole('slider', { name: 'Seek' })
@@ -368,7 +376,7 @@ test('player analyzer preview captures a non-silent signal from decoded media', 
 
 test('every source input mode loads and custom resources close on replacement', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium', 'Source construction is browser-independent and runs once against decoded Chromium media.')
-  await page.goto(docsRoute('examples/'))
+  await page.goto(docsRoute('player-studio/'))
 
   const sourcePanel = page.getByRole('tabpanel', { name: 'Source' })
   const sourceMode = sourcePanel.getByLabel('Source mode')
@@ -410,7 +418,7 @@ test('every source input mode loads and custom resources close on replacement', 
 
 test('adaptive manifests cannot use BlobAudioSource without an HTTP resolution base', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium', 'Source-mode constraints are browser-independent and run once.')
-  await page.goto(docsRoute('examples/'))
+  await page.goto(docsRoute('player-studio/'))
 
   const sourcePanel = page.getByRole('tabpanel', { name: 'Source' })
   const sourceMode = sourcePanel.getByLabel('Source mode')
@@ -442,7 +450,7 @@ test('adaptive manifests cannot use BlobAudioSource without an HTTP resolution b
 
 test('playlist preview exercises alternate audio and bidirectional navigation with valid resources', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium', 'Playlist API behavior is browser-independent and runs once against decoded Chromium media.')
-  await page.goto(docsRoute('examples/'))
+  await page.goto(docsRoute('player-studio/'))
 
   await page.getByRole('tab', { name: 'Playlist & utilities' }).click()
   const playlistPanel = page.getByRole('tabpanel', { name: 'Playlist & utilities' })
@@ -486,7 +494,7 @@ test('manual sources reconcile catalog and Media Session ownership', async ({ pa
       url: route.request().url().replace('/manual-source.mp3', '/aurora-loop.mp3'),
     })
   })
-  await page.goto(docsRoute('examples/'))
+  await page.goto(docsRoute('player-studio/'))
 
   const sourcePanel = page.getByRole('tabpanel', { name: 'Source' })
   const loadSourceButton = sourcePanel.getByRole('button', { name: 'Load source' })
@@ -536,7 +544,7 @@ test('failed source loads expose a synchronized retryable state', async ({ page 
       },
     })
   })
-  await page.goto(docsRoute('examples/'))
+  await page.goto(docsRoute('player-studio/'))
 
   const sourcePanel = page.getByRole('tabpanel', { name: 'Source' })
   const sourceInput = sourcePanel.getByLabel('Source URL')
@@ -633,7 +641,7 @@ for (const adaptiveSource of adaptiveSources) {
         })
       })
 
-      await page.goto(docsRoute('examples/'))
+      await page.goto(docsRoute('player-studio/'))
       const sourcePanel = page.getByRole('tabpanel', { name: 'Source' })
       const loadSourceButton = sourcePanel.getByRole('button', { name: 'Load source' })
 
@@ -722,20 +730,20 @@ for (const adaptiveSource of adaptiveSources) {
 test('homepage mini player is localized and links to each full demo', async ({ page }, testInfo) => {
   await page.goto(docsBase)
 
-  const englishMiniPlayer = page.getByRole('region', { name: 'GAudio homepage mini player' })
+  const englishMiniPlayer = page.getByRole('region', { name: 'GAudio interactive player' })
   await expect(englishMiniPlayer).toBeVisible()
-  await expect(englishMiniPlayer.getByRole('link', { name: 'Open full example' })).toHaveAttribute('href', docsRoute('examples'))
+  await expect(englishMiniPlayer.getByRole('link', { name: 'Open studio' })).toHaveAttribute('href', docsRoute('player-studio'))
   await expect(englishMiniPlayer.getByRole('button', { name: 'Play' })).toBeEnabled()
-  await expectAccessible(page, '.home-showcase-player')
+  await expectAccessible(page, '.sonic-player')
 
   await page.goto(docsRoute('zh/'))
-  const chineseMiniPlayer = page.getByRole('region', { name: 'GAudio 首页播放器' })
+  const chineseMiniPlayer = page.getByRole('region', { name: 'GAudio 交互播放器' })
   await expect(chineseMiniPlayer).toBeVisible()
-  await expect(chineseMiniPlayer.getByRole('link', { name: '打开完整示例' })).toHaveAttribute('href', docsRoute('zh/examples'))
+  await expect(chineseMiniPlayer.getByRole('link', { name: '打开 Studio' })).toHaveAttribute('href', docsRoute('zh/player-studio'))
   await expect(chineseMiniPlayer.getByRole('button', { name: '播放' })).toBeEnabled()
 
   if (testInfo.project.name !== 'mobile-chromium') {
-    await page.goto(docsRoute('zh/examples/'))
+    await page.goto(docsRoute('zh/player-studio/'))
     await expect(page.getByRole('heading', { name: 'GAudio Player Studio' })).toBeVisible()
     await expect(page.getByRole('region', { name: '音频播放器控制' })).toBeVisible()
     const chineseAnalyzer = page.getByRole('region', { name: '音频分析可视化' })
@@ -777,19 +785,19 @@ test('cleanup failures do not abort client-side navigation', async ({ page }, te
   })
   await page.goto(docsBase)
 
-  const miniPlayer = page.getByRole('region', { name: 'GAudio homepage mini player' })
+  const miniPlayer = page.getByRole('region', { name: 'GAudio interactive player' })
   await expect(miniPlayer.getByRole('button', { name: 'Play' })).toBeEnabled()
   await page.evaluate(() => {
     Reflect.set(window, 'shouldThrowGaudioCleanupError', true)
   })
-  await miniPlayer.getByRole('link', { name: 'Open full example' }).click()
+  await miniPlayer.getByRole('link', { name: 'Open studio' }).click()
   await expect(page.locator('.gaudio-studio')).toBeVisible()
 
   await page.evaluate(() => {
     Reflect.set(window, 'shouldThrowGaudioCleanupError', true)
   })
   await page.getByRole('link', { name: 'GAudio home', exact: true }).first().click()
-  await expect(page.locator('.home-showcase-player')).toBeVisible()
+  await expect(page.locator('.sonic-player')).toBeVisible()
 })
 
 test('homepage playback failures remain retryable', async ({ page }, testInfo) => {
@@ -812,15 +820,16 @@ test('homepage playback failures remain retryable', async ({ page }, testInfo) =
   })
   await page.goto(docsBase)
 
-  const miniPlayer = page.getByRole('region', { name: 'GAudio homepage mini player' })
+  const miniPlayer = page.getByRole('region', { name: 'GAudio interactive player' })
   const playButton = miniPlayer.getByRole('button', { name: 'Play' })
 
   await expect(playButton).toBeEnabled()
   await playButton.click()
-  await expect(miniPlayer).toContainText('Playback failed — retry')
-  await expect(playButton).toBeEnabled()
-  await playButton.click()
-  await expect(miniPlayer).not.toContainText('Playback failed — retry')
+  await expect(miniPlayer).toContainText('Playback was interrupted.')
+  const retryButton = miniPlayer.getByRole('button', { name: 'Retry playback' })
+  await expect(retryButton).toBeEnabled()
+  await retryButton.click()
+  await expect(miniPlayer).not.toContainText('Playback was interrupted.')
 })
 
 test('homepage sample load failures remain retryable', async ({ page }, testInfo) => {
@@ -847,15 +856,15 @@ test('homepage sample load failures remain retryable', async ({ page }, testInfo
   })
   await page.goto(docsBase)
 
-  const miniPlayer = page.getByRole('region', { name: 'GAudio homepage mini player' })
+  const miniPlayer = page.getByRole('region', { name: 'GAudio interactive player' })
   await miniPlayer.getByRole('button', { name: 'Play' }).click()
-  const retryButton = miniPlayer.getByRole('button', { name: 'Retry sample' })
+  const retryButton = miniPlayer.getByRole('button', { name: 'Retry playback' })
 
-  await expect(miniPlayer).toContainText('Sample unavailable')
+  await expect(miniPlayer).toContainText('This source could not load.')
   await expect(retryButton).toBeEnabled()
   await retryButton.click()
-  await expect(miniPlayer).not.toContainText('Sample unavailable')
-  await expect(miniPlayer.getByRole('button', { name: 'Play' })).toBeEnabled()
+  await expect(miniPlayer).not.toContainText('This source could not load.')
+  await expect(miniPlayer.getByRole('button', { name: 'Pause', exact: true })).toBeEnabled()
 })
 
 test('API module roots hydrate before the Chinese mirror opens nested declarations', async ({ page }, testInfo) => {
@@ -867,7 +876,7 @@ test('API module roots hydrate before the Chinese mirror opens nested declaratio
   await page.goto(docsRoute('zh/api/'))
 
   await expect(page.locator('main')).toContainText('Start Here')
-  await expect(page.locator('.site-header__nav').getByRole('link', { name: 'API', exact: true })).toHaveAttribute('href', docsRoute('zh/api'))
+  await expect(page.locator('.site-header__nav').getByRole('link', { name: '文档', exact: true })).toHaveAttribute('href', docsRoute('zh/docs'))
 
   await page.goto(docsRoute('zh/api/core/'))
   await expect(page.locator('main').getByRole('heading', { level: 1 })).toContainText('core')
