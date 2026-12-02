@@ -18,7 +18,7 @@
     "e2e": {
       "cache": false,
       "dependsOn": ["build"],
-      "passThroughEnv": ["CI", "DOCS_BASE", "DOCS_E2E_USE_EXISTING_BUILD", "DOCS_PREVIEW_PORT", "WEBKIT_GST_ENABLE_AUDIO_MIXER"]
+      "passThroughEnv": ["CI", "DOCS_BASE", "DOCS_E2E_USE_EXISTING_BUILD", "DOCS_PREVIEW_PORT"]
     },
     "lint": {
       "dependsOn": ["^lint"]

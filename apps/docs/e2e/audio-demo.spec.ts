@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import process from 'node:process'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import { docsBase, docsRoute } from '../lib/docs-base.ts'
@@ -314,7 +315,21 @@ test('interactive audio demo exposes keyboard-accessible playback controls', asy
   await expectAccessible(page, '.gaudio-studio')
 })
 
-test('real media playback supports play, pause, resume, and stop', async ({ page }) => {
+// AI modified: isolate the Linux WebKit mixer required by the playback clock from source-replacement tests.
+const mediaPlaybackTest = test.extend({
+  launchOptions: async ({ browserName, launchOptions }, use) => {
+    if (browserName === 'webkit' && process.platform === 'linux') {
+      await use({
+        ...launchOptions,
+        env: { ...process.env, ...launchOptions.env, WEBKIT_GST_ENABLE_AUDIO_MIXER: '1' },
+      })
+      return
+    }
+    await use(launchOptions)
+  },
+})
+
+mediaPlaybackTest('real media playback supports play, pause, resume, and stop', async ({ page }) => {
   await page.goto(docsRoute('player-studio/'))
 
   const audioControls = page.getByRole('region', { name: 'Audio player controls' })
