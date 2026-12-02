@@ -9,3 +9,5 @@ runs:
         sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
         pulseaudio --start --exit-idle-time=-1
         pactl get-default-sink
+        # AI modified: WebKit needs the GStreamer mixer to advance media routed through Web Audio.
+        echo 'WEBKIT_GST_ENABLE_AUDIO_MIXER=1' >> "$GITHUB_ENV"
