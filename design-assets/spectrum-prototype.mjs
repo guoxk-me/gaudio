@@ -8,7 +8,13 @@ const playbackLabel = document.querySelector('#playback-state')
 const motionButton = document.querySelector('#motion')
 const volumeControl = document.querySelector('#volume')
 const sampleSelect = document.querySelector('#track-select')
-const titles = { 'aurora-loop': 'Aurora Loop', 'city-lantern': 'City Lantern', 'signal-bloom': 'Signal Bloom', 'warm-current': 'Warm Current' }
+// AI modified: only bundled track IDs may supply media and cover URLs.
+const tracks = [
+  { id: 'aurora-loop', title: 'Aurora Loop' },
+  { id: 'city-lantern', title: 'City Lantern' },
+  { id: 'signal-bloom', title: 'Signal Bloom' },
+  { id: 'warm-current', title: 'Warm Current' },
+]
 const player = new AudioPlayer({
   source: '../apps/docs/public/audio/mp3/aurora-loop.mp3',
   analyzer: { fftSize: 2048 },
@@ -48,14 +54,17 @@ playButton.addEventListener('click', async () => {
 })
 volumeControl.addEventListener('input', () => player.setVolume(Number(volumeControl.value)))
 sampleSelect.addEventListener('change', async () => {
+  const track = tracks.find(track => track.id === sampleSelect.value)
+  if (!track)
+    return
   isChangingSource = true
   playButton.disabled = true
   try {
     const shouldResume = !player.isPaused()
-    player.setSource(`../apps/docs/public/audio/mp3/${sampleSelect.value}.mp3`)
-    document.querySelector('#track-title').textContent = titles[sampleSelect.value]
-    document.querySelector('.cover').src = `../apps/docs/public/cover/${sampleSelect.value}.png`
-    document.querySelector('.cover').alt = `${titles[sampleSelect.value]} 封面`
+    player.setSource(`../apps/docs/public/audio/mp3/${track.id}.mp3`)
+    document.querySelector('#track-title').textContent = track.title
+    document.querySelector('.cover').src = `../apps/docs/public/cover/${track.id}.png`
+    document.querySelector('.cover').alt = `${track.title} 封面`
     if (shouldResume)
       await player.play()
     showPlayback()

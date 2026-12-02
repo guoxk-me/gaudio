@@ -1,7 +1,8 @@
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { readdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { readDeclarationFile } from './read-declaration-file.mjs'
 
-const packageRoot = resolve(import.meta.dirname, '..')
+const packageRoot = await realpath(resolve(import.meta.dirname, '..'))
 const distributionRoot = resolve(packageRoot, 'dist')
 const declarationMapFiles = []
 
@@ -38,7 +39,7 @@ for (const declarationMapFile of declarationMapFiles) {
       throw new TypeError(`${relative(distributionRoot, declarationMapFile)} contains a non-string source reference.`)
     }
 
-    const sourcePath = resolve(dirname(declarationMapFile), sourceRoot, decodeURIComponent(sourceReference))
+    const sourcePath = await realpath(resolve(dirname(declarationMapFile), sourceRoot, decodeURIComponent(sourceReference)))
     const packageRelativePath = relative(packageRoot, sourcePath)
     const isInsidePackage = packageRelativePath !== '..'
       && !packageRelativePath.startsWith(`..${sep}`)
@@ -48,11 +49,7 @@ for (const declarationMapFile of declarationMapFiles) {
       throw new Error(`${relative(distributionRoot, declarationMapFile)} references a source outside the package.`)
     }
 
-    const sourceStats = await stat(sourcePath)
-    if (!sourceStats.isFile()) {
-      throw new Error(`${packageRelativePath} is not a declaration source file.`)
-    }
-    sourceContents.push(await readFile(sourcePath, 'utf8'))
+    sourceContents.push(await readDeclarationFile(sourcePath))
   }
 
   declarationMap.sourcesContent = sourceContents

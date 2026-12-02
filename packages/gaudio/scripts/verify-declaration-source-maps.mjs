@@ -1,7 +1,8 @@
-import { readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { readdir, realpath } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { readDeclarationFile } from './read-declaration-file.mjs'
 
 const packageRoot = resolve(
   process.env.DECLARATION_PACKAGE_PATH ?? fileURLToPath(new URL('..', import.meta.url)),
@@ -124,10 +125,10 @@ const declarationMapOwners = new Map()
 
 for (const declarationFile of declarationFiles) {
   const declarationRelativePath = relative(distributionRoot, declarationFile)
-  let declarationRealPath
+  let declarationSource
 
   try {
-    declarationRealPath = await realpath(declarationFile)
+    const declarationRealPath = await realpath(declarationFile)
     if (!isPathInside(distributionRealPath, declarationRealPath)) {
       declarationMapFailures.push(
         `${declarationRelativePath} resolves outside the declaration distribution.`,
@@ -135,18 +136,13 @@ for (const declarationFile of declarationFiles) {
       continue
     }
 
-    const declarationStats = await stat(declarationRealPath)
-    if (!declarationStats.isFile()) {
-      declarationMapFailures.push(`${declarationRelativePath} is not a file.`)
-      continue
-    }
+    declarationSource = await readDeclarationFile(declarationRealPath)
   }
   catch {
     declarationMapFailures.push(`${declarationRelativePath} is not a file.`)
     continue
   }
 
-  const declarationSource = await readFile(declarationRealPath, 'utf8')
   const sourceMapReferences = declarationSourceMapReferences(declarationSource)
 
   if (sourceMapReferences.length !== 1 || sourceMapReferences[0]?.length === 0) {
@@ -184,9 +180,9 @@ for (const declarationFile of declarationFiles) {
     declarationMapOwners.set(sourceMapPath, declarationRelativePath)
   }
 
-  let sourceMapRealPath
+  let sourceMapContent
   try {
-    sourceMapRealPath = await realpath(sourceMapPath)
+    const sourceMapRealPath = await realpath(sourceMapPath)
     if (!isPathInside(distributionRealPath, sourceMapRealPath)) {
       declarationMapFailures.push(
         `${sourceMapRelativePath} resolves outside the declaration distribution.`,
@@ -194,11 +190,7 @@ for (const declarationFile of declarationFiles) {
       continue
     }
 
-    const sourceMapStats = await stat(sourceMapRealPath)
-    if (!sourceMapStats.isFile()) {
-      declarationMapFailures.push(`${sourceMapRelativePath} is not a file.`)
-      continue
-    }
+    sourceMapContent = await readDeclarationFile(sourceMapRealPath)
   }
   catch {
     declarationMapFailures.push(
@@ -209,7 +201,7 @@ for (const declarationFile of declarationFiles) {
 
   let declarationMap
   try {
-    declarationMap = JSON.parse(await readFile(sourceMapRealPath, 'utf8'))
+    declarationMap = JSON.parse(sourceMapContent)
   }
   catch {
     declarationMapFailures.push(`${sourceMapRelativePath} is not valid JSON.`)
@@ -290,28 +282,20 @@ for (const declarationFile of declarationFiles) {
       continue
     }
 
-    let sourceRealPath
+    let currentSourceContent
     try {
-      sourceRealPath = await realpath(sourcePath)
-      const sourceStats = await stat(sourceRealPath)
-      if (!sourceStats.isFile()) {
-        declarationMapFailures.push(
-          `${sourceMapRelativePath} source ${sourceReference} is not a file.`,
-        )
+      const sourceRealPath = await realpath(sourcePath)
+      if (!isPathInside(packageRealPath, sourceRealPath)) {
+        declarationMapFailures.push(`${sourceMapRelativePath} references a source outside the package.`)
         continue
       }
+      currentSourceContent = await readDeclarationFile(sourceRealPath)
     }
     catch {
       declarationMapFailures.push(`${sourceMapRelativePath} source ${sourceReference} is not a file.`)
       continue
     }
 
-    if (!isPathInside(packageRealPath, sourceRealPath)) {
-      declarationMapFailures.push(`${sourceMapRelativePath} references a source outside the package.`)
-      continue
-    }
-
-    const currentSourceContent = await readFile(sourceRealPath, 'utf8')
     if (declarationMap.sourcesContent[sourceIndex] !== currentSourceContent) {
       declarationMapFailures.push(
         `${sourceMapRelativePath} contains stale embedded source content for ${sourceReference}.`,

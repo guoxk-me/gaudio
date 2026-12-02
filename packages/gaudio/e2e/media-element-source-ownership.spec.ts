@@ -1,9 +1,9 @@
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { Buffer } from 'node:buffer'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { extname, resolve, sep } from 'node:path'
+import { resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 
 const packageRoot = resolve(import.meta.dirname, '..')
@@ -26,7 +26,14 @@ let browserOrigin: string
 
 test.beforeAll(async () => {
   // AI modified: a focused local server loads the real package build in Chromium without coupling to the docs app.
-  browserServer = createServer(async (request, response) => {
+  // AI modified: serve only compiled JS assets discovered before the server accepts requests.
+  const browserModules = new Map<string, Buffer>()
+  for (const entry of await readdir(distRoot, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.endsWith('.js')) {
+      browserModules.set(`/dist/${entry.name}`, await readFile(resolve(distRoot, entry.name)))
+    }
+  }
+  browserServer = createServer((request, response) => {
     try {
       if (request.url === '/audio.wav') {
         response.writeHead(200, {
@@ -37,17 +44,11 @@ test.beforeAll(async () => {
         return
       }
 
-      if (request.url?.startsWith('/dist/')) {
-        const requestedPath = resolve(packageRoot, request.url.slice(1))
-        if (requestedPath !== distRoot && !requestedPath.startsWith(`${distRoot}${sep}`)) {
-          response.writeHead(403)
-          response.end()
-          return
-        }
-        const packageFile = await readFile(requestedPath)
+      const packageFile = request.url && browserModules.get(request.url)
+      if (packageFile) {
         response.writeHead(200, {
           'Content-Length': packageFile.length,
-          'Content-Type': extname(requestedPath) === '.js' ? 'text/javascript' : 'application/octet-stream',
+          'Content-Type': 'text/javascript',
         })
         response.end(packageFile)
         return

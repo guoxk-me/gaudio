@@ -902,7 +902,8 @@ const hasFirstReleaseSectionContent = firstReleaseReaderLines
         .replace(/!?\[([^\]]*)\]\[[^\]]+\]/g, '$1')
         .replace(/<([a-z][a-z\d+.-]{1,31}:[^<>\s]+)>/gi, '$1')
         .replace(/<([^<>\s@]+@[^<>\s@]+)>/g, '$1')
-        .replace(/<[^>]*>/g, '')
+        // AI modified: separate visible text around markup so fragments cannot form a new tag.
+        .replace(/<[^>]*>/g, ' ')
         // AI modified: visible entities count as notes; only decoded whitespace and invisible entities disappear.
         .replace(/&#(?:x([\da-f]+)|(\d+));/gi, htmlNumericEntityCharacter)
         .replace(
