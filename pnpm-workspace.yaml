@@ -2,9 +2,35 @@ packages:
   - apps/*
   - packages/*
 overrides:
-  # AI modified: keep VitePress and docs on one Vue runtime to avoid cross-version type conflicts.
-  vue: 3.5.39
+  # AI modified: keep the Nuxt application and library workspaces on one Vue runtime.
+  vue: 3.5.46
+  # AI modified: constrain only vulnerable modern brace-expansion versions without changing legacy consumers.
+  "brace-expansion@>=3.0.0 <5.0.11": 5.0.11
+  # AI modified: keep PostCSS tooling off nanoid releases affected by zero-size custom generator hangs.
+  "nanoid@<3.3.18": 3.3.18
+  # AI modified: close the markdown linkifier denial-of-service advisory in the generated docs toolchain.
+  "linkify-it@<5.0.2": 5.0.2
+  # AI modified: consumers still request vulnerable majors or exact releases of these build dependencies.
+  "simple-git@<4.0.1": 4.0.1
+  "zod@<4.6.6": 4.6.6
+  "tar@>=7.0.0 <8.0.2": 8.0.2
+  "ws@>=8.0.0 <8.23.0": 8.23.0
+  # AI modified: enforce patched floors only for affected transitive versions in this toolchain.
+  "@simple-git/argv-parser@<2.0.1": 2.0.1
+  "js-yaml@>=4 <4.3.2": 4.3.2
+  "undici@>=8 <8.12.2": 8.12.2
+  "devalue@>=5 <5.9.3": 5.9.3
+  "seroval@<1.6.8": 1.6.8
+  "source-map-js@<1.2.2": 1.2.2
+  "shell-quote@<1.11.0": 1.11.0
+  "markdown-it@>=14 <14.3.3": 14.3.3
+  "launch-editor@>=2 <2.14.2": 2.14.2
+  "svgo@>=4 <4.1.0": 4.1.0
+  "node-forge@>=1 <1.4.1": 1.4.1
+  "cross-spawn@>=7 <7.1.0": 7.1.0
 allowBuilds:
+  # AI modified: Nuxt Content needs the native SQLite adapter during generation and client index creation.
+  better-sqlite3: true
   # AI modified: esbuild needs its install script to provide platform binaries.
   esbuild: true
   # AI modified: vue-demi needs its postinstall bridge for Vue 3 consumers.

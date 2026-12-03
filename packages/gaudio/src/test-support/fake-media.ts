@@ -31,7 +31,9 @@ interface FakeAudioElementOptions {
 
 // AI modified: shared test media fakes keep browser behavior consistent across engine and adapter tests.
 export class FakeAudioElement extends EventTarget {
+  readonly children: Element[] = []
   src = ''
+  crossOrigin: string | null = null
   preload = 'metadata'
   volume = 1
   muted = false
@@ -41,6 +43,7 @@ export class FakeAudioElement extends EventTarget {
   playbackRate = 1
   currentTime = 0
   duration = 120
+  readyState = 1
   paused = true
   ended = false
   seeking = false

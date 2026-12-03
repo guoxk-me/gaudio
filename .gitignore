@@ -6,6 +6,12 @@ demo/dist
 # AI modified: keep local Playwright artifacts out of release commits.
 output
 test-results
-apps/docs/.vitepress/cache
-apps/docs/.vitepress/dist
+.playwright-cli
+# AI modified: coverage reports are reproducible CI artifacts, not source files.
+**/coverage/
+# AI modified: Nuxt's generated development and deployment artifacts stay reproducible.
+apps/docs/.nuxt
+apps/docs/.output
+apps/docs/.data
+apps/docs/.vercel
 apps/docs/api

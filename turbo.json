@@ -3,15 +3,22 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "outputs": ["dist/**", ".vitepress/dist/**", "api/**"]
+      "env": ["DOCS_BASE", "DOCS_SITE_URL", "GITHUB_SHA"],
+      "outputs": ["dist/**", ".output/**", "api/**"]
+    },
+    "coverage": {
+      "dependsOn": ["^build"],
+      "outputs": ["coverage/**"]
     },
     "dev": {
       "cache": false,
+      "passThroughEnv": ["DOCS_BASE", "DOCS_SITE_URL"],
       "persistent": true
     },
     "e2e": {
       "cache": false,
-      "dependsOn": ["build"]
+      "dependsOn": ["build"],
+      "passThroughEnv": ["CI", "DOCS_BASE", "DOCS_E2E_USE_EXISTING_BUILD", "DOCS_PREVIEW_PORT"]
     },
     "lint": {
       "dependsOn": ["^lint"]

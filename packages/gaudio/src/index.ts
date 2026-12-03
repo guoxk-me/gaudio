@@ -1,3 +1,9 @@
+/**
+ * Core GAudio player, source, analysis, event, and shared adaptive-playback APIs.
+ *
+ * @module core
+ */
+// AI modified: an explicit TypeDoc module name avoids generated /api/index route ambiguity.
 export { AdaptivePlaybackPreset } from './adapters/adaptive-audio-types'
 export type {
   AdaptiveAudioProtocol,
@@ -20,6 +26,8 @@ export type {
 export type { AudioEngine, AudioEngineEvents } from './engine/audio-engine'
 export type { AudioEngineAdapter } from './engine/audio-engine-adapter'
 export type {
+  AudioCrossOriginMode,
+  AudioEngineLoadOptions,
   AudioFormatSupport,
   BufferUpdate,
   DurationUpdate,

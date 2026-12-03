@@ -1,39 +1,11 @@
 {
+  // AI modified: Nuxt's generated project supplies auto-import, Nitro, Content, and app aliases.
+  "extends": "./.nuxt/tsconfig.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "lib": [
-      "ES2022",
-      "DOM",
-      "DOM.Iterable"
-    ],
-    "baseUrl": ".",
-    "module": "ESNext",
-    "moduleResolution": "Bundler",
-    "paths": {
-      "@/*": ["./*"]
-    },
-    "resolveJsonModule": true,
-    "types": [
-      "node",
-      "vite/client"
-    ],
+    "allowImportingTsExtensions": true,
     "strict": true,
-    "noEmit": true,
-    "isolatedModules": true,
-    "skipLibCheck": true,
-    "ignoreDeprecations": "6.0"
-  },
-  "include": [
-    ".vitepress/**/*.ts",
-    ".vitepress/**/*.vue",
-    "components/**/*.ts",
-    "components/**/*.vue",
-    "lib/**/*.ts",
-    "examples/**/*.ts",
-    "examples/**/*.vue",
-    "*.test.ts"
-  ],
-  "exclude": [
-    ".vitepress/dist"
-  ]
+    // AI modified: preserve the repository's existing strictness level while adopting Nuxt's generated project.
+    "noUncheckedIndexedAccess": false,
+    "noEmit": true
+  }
 }

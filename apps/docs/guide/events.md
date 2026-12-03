@@ -12,6 +12,8 @@ removePlayingListener()
 
 Events do not replay past state. Register listeners before `load()` when you need the full source lifecycle.
 
+Listener callbacks run synchronously, but an exception from one listener does not escape the publishing operation or stop other listeners. GAudio passes it to `globalThis.reportError` when available; otherwise it is rethrown from a queued microtask. If `reportError` itself throws, the queued failure is an `AggregateError` containing both errors. Handle expected failures inside the listener.
+
 ## Playback state
 
 `statechange` reports the public `PlaybackState`:
@@ -100,9 +102,9 @@ Adaptive events use protocol-neutral payloads for HLS and DASH.
 | --- | --- | --- |
 | `adaptivechange` | `AdaptivePlaybackInfo` | A source activates HLS or DASH and selects `native`, `hls.js`, or `dash.js`. |
 | `manifestloaded` | `AdaptiveManifestUpdate` | A vendor manifest loads and exposes variants. |
-| `variantchange` | `AdaptiveVariantUpdate` | Initial or automatic ABR selection changes variant. |
+| `variantchange` | `AdaptiveVariantUpdate` | An initial selection, automatic ABR switch, or confirmed manual quality request changes variant. |
 | `segmentloadstart` | `AdaptiveSegmentUpdate` | A media segment request starts, when the vendor exposes it. |
-| `segmentloaded` | `AdaptiveSegmentUpdate` | A media segment request completes, when the vendor exposes it. |
+| `segmentloaded` | `AdaptiveSegmentUpdate` | A media segment request succeeds, when the vendor exposes it. Failed attempts do not emit this event. |
 | `streamerror` | `AdaptiveStreamError` | A recoverable or fatal adaptive-stream failure is reported by the vendor. |
 
 ```ts
@@ -114,15 +116,17 @@ player.on('segmentloaded', update => console.log(update.url, update.duration))
 player.on('streamerror', update => console.log(update.category, update.isFatal, update.code))
 ```
 
+For DASH, failed UTC synchronization and failed XLink downloads are reported through `streamerror` with `isFatal: false`. dash.js can continue synchronization or use the MPD's default XLink content, so these failures do not emit the player's fatal `error` event.
+
 `AdaptiveVariant` fields:
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `id` | `string` | Vendor-provided variant or representation id. |
+| `id` | `string` | Opaque public selection ID that stays stable for the active manifest; pass it unchanged to `setAdaptiveQuality()`. |
 | `bitrate` | `number` | Declared bitrate in bits per second. |
 | `codecs` | `string \| undefined` | Codec declaration when the manifest exposes it. |
 
-`AdaptiveVariantUpdate.reason` is `'initial'` for the first selection, `'automatic'` for later ABR changes, and `'manual'` when `setAdaptiveQuality()` selects a specific variant.
+`AdaptiveVariantUpdate.reason` is `'initial'` for the first vendor selection not triggered by an explicit manual request and `'automatic'` for later ABR changes. It is `'manual'` once the vendor confirms a specific variant requested through `setAdaptiveQuality()`, including when that request precedes the first vendor selection.
 
 Native HLS usually emits only `adaptivechange`; browser-native playback does not expose the same manifest, variant, segment, or recoverable-error details as `hls.js`.
 
@@ -150,5 +154,7 @@ player.on('error', (error) => {
 | `ENGINE_ERROR` | A lower-level engine error could not be classified more specifically. |
 
 Recoverable adaptive vendor failures emit `streamerror` while the vendor retries. Fatal adaptive failures also emit `error`, move state to `error`, and reject the active `load()` or `play()` operation.
+
+Automatic playlist continuation has no returned promise, so an otherwise unreported source-replacement cleanup failure is wrapped as `ENGINE_ERROR` and emitted once. A next-track load failure already published by `load()` is not emitted again.
 
 The interactive demo logs state changes, media lifecycle events, time ranges, adaptive manifest and quality events, segment activity, utility previews, and typed error codes.

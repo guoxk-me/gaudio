@@ -1,37 +1,60 @@
 // @env browser
 
-import type { MediaPlayerClass, MediaPlayerEvents } from 'dashjs'
+/**
+ * Optional DASH adapter entry point with lazy `dashjs` loading.
+ *
+ * @module adapters/dash
+ */
+
 import type { DashAdapterOptions, DashAudioAdapter } from './dash-audio-adapter'
+import type { DashErrorCodes } from './dash-audio-engine'
+import type { MediaPlayerClass, MediaPlayerEvents } from './dashjs-types'
+import { GAudioError } from '../../errors/errors'
+import { hasMediaSourceSupport } from '../media-source-support'
 import { DashAudioAdapterImpl } from './dash-audio-adapter'
 
 export type { DashAdapterOptions, DashAudioAdapter } from './dash-audio-adapter'
-export type { MediaPlayerClass, MediaPlayerSettingClass } from 'dashjs'
+export type { DashSettingsChanges, MediaPlayerClass, MediaPlayerSettingClass } from './dashjs-types'
 
 type DashModule = typeof import('dashjs')
 
 interface DashRuntime {
   createDashPlayer: () => MediaPlayerClass
   events: MediaPlayerEvents
+  errorCodes: DashErrorCodes
 }
 
 let dashRuntimePromise: Promise<DashRuntime> | undefined
-
-function hasMediaSourceSupport(): boolean {
-  const mediaGlobal = globalThis as typeof globalThis & {
-    ManagedMediaSource?: unknown
-    WebKitMediaSource?: unknown
-  }
-  return typeof mediaGlobal.MediaSource !== 'undefined'
-    || typeof mediaGlobal.ManagedMediaSource !== 'undefined'
-    || typeof mediaGlobal.WebKitMediaSource !== 'undefined'
-}
+const dashMediaSourceMimeTypes = [
+  'audio/mp4;codecs=mp4a.40.2',
+  'audio/mp4;codecs=ac-3',
+  'audio/webm;codecs=opus',
+  'audio/webm;codecs=vorbis',
+] as const
 
 async function loadDashRuntime(): Promise<DashRuntime> {
-  dashRuntimePromise ??= import('dashjs').then((dashModule: DashModule) => ({
-    createDashPlayer: () => dashModule.MediaPlayer().create(),
-    events: dashModule.MediaPlayer.events,
-  }))
-  return dashRuntimePromise
+  const runtimePromise = dashRuntimePromise ?? import('dashjs')
+    .then((dashModule: DashModule) => ({
+      createDashPlayer: () => dashModule.MediaPlayer().create(),
+      events: dashModule.MediaPlayer.events,
+      errorCodes: dashModule.MediaPlayer.errors,
+    }))
+  dashRuntimePromise = runtimePromise
+
+  try {
+    return await runtimePromise
+  }
+  catch (cause) {
+    if (dashRuntimePromise === runtimePromise) {
+      // AI modified: a failed optional-peer request must not poison future adapter creation for the page lifetime.
+      dashRuntimePromise = undefined
+    }
+    throw new GAudioError(
+      'ADAPTER_UNAVAILABLE',
+      'Unable to load the optional "dashjs" peer dependency. Install dashjs to use the DASH adapter.',
+      cause,
+    )
+  }
 }
 
 /**
@@ -46,6 +69,7 @@ export function createDashAdapter(options: DashAdapterOptions = {}): DashAudioAd
   return new DashAudioAdapterImpl(options, {
     audioElementFactory: () => new Audio(),
     loadDashRuntime,
-    isDashSupported: hasMediaSourceSupport,
+    // AI modified: reject partial MSE shims while sharing the browser guard with HLS.
+    isDashSupported: () => hasMediaSourceSupport(dashMediaSourceMimeTypes),
   })
 }
