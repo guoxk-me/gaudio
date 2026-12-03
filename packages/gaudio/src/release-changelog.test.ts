@@ -1,11 +1,20 @@
 import { spawnSync } from 'node:child_process'
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
 
 const packageRoot = resolve(import.meta.dirname, '..')
+const packageManifest = JSON.parse(
+  readFileSync(resolve(packageRoot, 'package.json'), 'utf8'),
+) as {
+  scripts: Record<string, string>
+  version: string
+}
+// AI modified: keep current-release fixtures aligned with package metadata across version bumps.
+const currentPackageVersion = packageManifest.version
 const releaseChangelogScript = resolve(packageRoot, 'scripts/validate-release-changelog.mjs')
 const temporaryDirectories: string[] = []
 
@@ -80,12 +89,6 @@ afterEach(async () => {
 
 describe('release changelog validation', () => {
   it('uses package metadata and accepts a traceable past release date when overrides are absent', async () => {
-    const packageManifest = JSON.parse(
-      await readFile(resolve(packageRoot, 'package.json'), 'utf8'),
-    ) as {
-      scripts: Record<string, string>
-      version: string
-    }
     const releaseCheck = await checkReleaseChangelog([
       '# Changelog',
       '',
@@ -184,18 +187,18 @@ describe('release changelog validation', () => {
     const releaseCheck = await checkReleaseChangelog('# Changelog\n\n## [Unreleased]\n\n- Added playback fixes.\n', false)
 
     expect(releaseCheck.status).toBe(1)
-    expect(releaseCheck.stderr).toContain('## 0.4.0 - YYYY-MM-DD')
+    expect(releaseCheck.stderr).toContain(`## ${currentPackageVersion} - YYYY-MM-DD`)
   })
 
   it('accepts the matching version with a real calendar date', async () => {
-    const releaseCheck = await checkReleaseChangelog('# Changelog\n\n## 0.4.0 - 2026-07-28\n\n- Added playback fixes.\n', false)
+    const releaseCheck = await checkReleaseChangelog(`# Changelog\n\n## ${currentPackageVersion} - 2026-07-28\n\n- Added playback fixes.\n`, false)
 
     expect(releaseCheck.status).toBe(0)
     expect(releaseCheck.stderr).toBe('')
   })
 
   it('rejects a matching version section without release notes', async () => {
-    const releaseCheck = await checkReleaseChangelog('# Changelog\n\n## 0.4.0 - 2026-07-28\n', false)
+    const releaseCheck = await checkReleaseChangelog(`# Changelog\n\n## ${currentPackageVersion} - 2026-07-28\n`, false)
 
     expect(releaseCheck.status).toBe(1)
     expect(releaseCheck.stderr).toContain('must include non-empty release notes')
@@ -205,7 +208,7 @@ describe('release changelog validation', () => {
     const releaseCheck = await checkReleaseChangelog([
       '# Changelog',
       '',
-      '## 0.4.0 - 2026-07-28',
+      `## ${currentPackageVersion} - 2026-07-28`,
       '',
       '### Added',
       '',
@@ -262,7 +265,7 @@ describe('release changelog validation', () => {
     ],
   ])('rejects release notes containing only %s', async (_description, placeholder) => {
     const [publishCheck, dryRunCheck] = await Promise.all([
-      checkReleaseChangelog(`# Changelog\n\n## 0.4.0 - 2026-07-28\n\n${placeholder}\n`, false),
+      checkReleaseChangelog(`# Changelog\n\n## ${currentPackageVersion} - 2026-07-28\n\n${placeholder}\n`, false),
       checkReleaseChangelog(`# Changelog\n\n## [Unreleased]\n\n${placeholder}\n`, true),
     ])
 
@@ -347,7 +350,7 @@ describe('release changelog validation', () => {
     ],
   ])('accepts release notes containing %s', async (_description, releaseNote) => {
     const releaseCheck = await checkReleaseChangelog(
-      `# Changelog\n\n## 0.4.0 - 2026-07-28\n\n${releaseNote}\n`,
+      `# Changelog\n\n## ${currentPackageVersion} - 2026-07-28\n\n${releaseNote}\n`,
       false,
     )
 
@@ -360,7 +363,7 @@ describe('release changelog validation', () => {
       '# Changelog',
       '',
       '```md',
-      '## 0.4.0 - 2026-07-28',
+      `## ${currentPackageVersion} - 2026-07-28`,
       '```',
       '',
       '- Text outside the fence is not part of a real release section.',
@@ -375,7 +378,7 @@ describe('release changelog validation', () => {
     const releaseCheck = await checkReleaseChangelog([
       '# Changelog',
       '',
-      '## 0.4.0 - 2026-07-28',
+      `## ${currentPackageVersion} - 2026-07-28`,
       '',
       '```md',
       '## This rendered example is not a release heading',
@@ -391,7 +394,7 @@ describe('release changelog validation', () => {
     const releaseCheck = await checkReleaseChangelog([
       '# Changelog',
       '',
-      '## 0.4.0 - 2026-07-28',
+      `## ${currentPackageVersion} - 2026-07-28`,
       '',
       '```md',
       '',
@@ -408,7 +411,7 @@ describe('release changelog validation', () => {
       '# Changelog',
       '',
       '<!--',
-      '## 0.4.0 - 2026-07-28',
+      `## ${currentPackageVersion} - 2026-07-28`,
       '-->',
       '',
       '- Text outside the comment is not part of a real release section.',
@@ -420,14 +423,14 @@ describe('release changelog validation', () => {
   })
 
   it('rejects an impossible release date', async () => {
-    const releaseCheck = await checkReleaseChangelog('# Changelog\n\n## 0.4.0 - 2026-02-29\n\n- Added playback fixes.\n', false)
+    const releaseCheck = await checkReleaseChangelog(`# Changelog\n\n## ${currentPackageVersion} - 2026-02-29\n\n- Added playback fixes.\n`, false)
 
     expect(releaseCheck.status).toBe(1)
-    expect(releaseCheck.stderr).toContain('## 0.4.0 - YYYY-MM-DD')
+    expect(releaseCheck.stderr).toContain(`## ${currentPackageVersion} - YYYY-MM-DD`)
   })
 
   it('rejects a release date later than the current UTC date', async () => {
-    const releaseCheck = await checkReleaseChangelog('# Changelog\n\n## 0.4.0 - 9999-12-31\n\n- Added playback fixes.\n', false)
+    const releaseCheck = await checkReleaseChangelog(`# Changelog\n\n## ${currentPackageVersion} - 9999-12-31\n\n- Added playback fixes.\n`, false)
 
     expect(releaseCheck.status).toBe(1)
     expect(releaseCheck.stderr).toContain('cannot be later than the current UTC date')
@@ -441,7 +444,7 @@ describe('release changelog validation', () => {
       '',
       '- Previous release.',
       '',
-      '## 0.4.0 - 2026-07-28',
+      `## ${currentPackageVersion} - 2026-07-28`,
       '',
       '- Current release.',
       '',
@@ -459,7 +462,7 @@ describe('release changelog validation', () => {
       '',
       '- Pending changes.',
       '',
-      '## 0.4.0 - 2026-07-28',
+      `## ${currentPackageVersion} - 2026-07-28`,
       '',
       '- Premature release.',
       '',
@@ -473,17 +476,17 @@ describe('release changelog validation', () => {
     const releaseCheck = await checkReleaseChangelog([
       '# Changelog',
       '',
-      '## 0.4.0 - 2026-07-28',
+      `## ${currentPackageVersion} - 2026-07-28`,
       '',
       '- Current release.',
       '',
-      '## [0.4.0] - 2026-07-27',
+      `## [${currentPackageVersion}] - 2026-07-27`,
       '',
       '- Duplicate release.',
       '',
     ].join('\n'), false)
 
     expect(releaseCheck.status).toBe(1)
-    expect(releaseCheck.stderr).toContain('at most one 0.4.0 section')
+    expect(releaseCheck.stderr).toContain(`at most one ${currentPackageVersion} section`)
   })
 })

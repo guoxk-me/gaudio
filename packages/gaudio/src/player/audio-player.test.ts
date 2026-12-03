@@ -5005,6 +5005,19 @@ describe('audioPlayer', () => {
     expect(hasFinishedDisposal).toBe(true)
   })
 
+  it('accepts legacy injected engines whose dispose implementation returns void', async () => {
+    const engine = new FakeAudioEngine()
+    const legacyDispose = vi.fn(() => undefined)
+    engine.dispose = legacyDispose as unknown as AudioEngine['dispose']
+    const player = new AudioPlayer({}, engine)
+
+    await expect(player.dispose()).resolves.toBeUndefined()
+    await expect(player.dispose()).resolves.toBeUndefined()
+
+    // AI modified: the compatibility shim must not repeat successful legacy cleanup.
+    expect(legacyDispose).toHaveBeenCalledTimes(1)
+  })
+
   it('attempts every cleanup and retries only unfinished disposal', async () => {
     const analyzerFailure = new Error('analyzer disposal failed')
     const mediaSessionFailure = new Error('Media Session disposal failed')
