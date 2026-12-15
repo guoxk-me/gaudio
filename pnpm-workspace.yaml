@@ -27,7 +27,8 @@ overrides:
   "launch-editor@>=2 <2.14.2": 2.14.2
   "svgo@>=4 <4.1.0": 4.1.0
   "node-forge@>=1 <1.4.1": 1.4.1
-  "cross-spawn@>=7 <7.1.0": 7.1.0
+  # AI modified: keep Windows command handling on the patched 7.x release required by CI audit.
+  "cross-spawn@>=7 <7.1.1": 7.1.1
 allowBuilds:
   # AI modified: Nuxt Content needs the native SQLite adapter during generation and client index creation.
   better-sqlite3: true
