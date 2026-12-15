@@ -8,6 +8,7 @@ import type { PlaybackState } from './audio-player-options'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { audioEngineEventNames } from '../engine/audio-engine'
 import { AudioEngineRouter } from '../engine/audio-engine-router'
+import { createEngineOperationGate } from '../engine/engine-operation-gate'
 import { MediaElementAudioEngine } from '../engine/media-element-audio-engine'
 import { GAudioError } from '../errors/errors'
 import { EventEmitter } from '../events/event-emitter'
@@ -1256,11 +1257,50 @@ describe('audioPlayer', () => {
     expect(player.getState()).toBe('error')
   })
 
-  it('rejects a load when analyzer creation emits a fatal engine error before returning', async () => {
+  it('recreates a failed custom analyzer before retrying playback', async () => {
+    const engine = new TimelineAudioEngine()
+    const analyzer = new FakeAnalyzer()
+    const createAnalyzer = vi.fn(() => analyzer as unknown as AudioAnalyzer).mockImplementationOnce(() => {
+      throw new Error('Analyzer unavailable')
+    })
+    const player = new AudioPlayer({
+      source: '/track.mp3',
+      analyzer: { createAnalyzer },
+    }, engine)
+
+    await expect(player.play()).rejects.toMatchObject({ code: 'ENGINE_ERROR' })
+    expect(player.getState()).toBe('error')
+    expect(engine.playCalls).toBe(0)
+    await player.play()
+    expect(createAnalyzer).toHaveBeenCalledTimes(2)
+    expect(player.getAnalyzer()).toBe(analyzer)
+    expect(player.getState()).toBe('playing')
+    await player.dispose()
+  })
+
+  it('lets play retry an analyzer cancellation without a separate load', async () => {
+    const cancellation = new GAudioError('LOAD_ABORTED', 'Analyzer cancelled')
+    const createAnalyzer = vi.fn(() => undefined).mockImplementationOnce(() => {
+      throw cancellation
+    })
+    const player = new AudioPlayer({
+      source: '/track.mp3',
+      analyzer: { createAnalyzer },
+    }, new TimelineAudioEngine())
+
+    await expect(player.play()).rejects.toBe(cancellation)
+    expect(player.getState()).toBe('idle')
+    await player.play()
+    expect(player.getState()).toBe('playing')
+    expect(createAnalyzer).toHaveBeenCalledTimes(2)
+    await player.dispose()
+  })
+
+  it.each(['ENGINE_ERROR', 'LOAD_ABORTED'] as const)('discards an analyzer returned after emitting %s', async (code) => {
     const engine = new AnalyzerAudioEngine()
-    const analyzerError = new GAudioError('ENGINE_ERROR', 'Analyzer creation reported a fatal engine error')
+    const analyzerError = new GAudioError(code, 'Analyzer creation failed')
     const createAnalyzer = engine.createAnalyzer.bind(engine)
-    vi.spyOn(engine, 'createAnalyzer').mockImplementation((options) => {
+    vi.spyOn(engine, 'createAnalyzer').mockImplementationOnce((options) => {
       const analyzer = createAnalyzer(options)
       engine.emit('error', analyzerError)
       return analyzer
@@ -1276,10 +1316,89 @@ describe('audioPlayer', () => {
 
     await expect(player.load()).rejects.toBe(analyzerError)
 
-    // AI modified: a fatal analyzer-time engine event remains owned by the joining load.
+    // AI modified: the failed candidate must be released before callers can inspect or retry the load.
+    const expectedState = code === 'LOAD_ABORTED' ? 'idle' : 'error'
+    expect(player.getState()).toBe(expectedState)
+    expect(states).toEqual(['loading', expectedState])
+    expect(publishedErrors).toEqual(code === 'LOAD_ABORTED' ? [] : [analyzerError])
+    expect(player.getAnalyzer()).toBeUndefined()
+    expect(engine.analyzers[0]?.disposeCalls).toBe(1)
+    await player.play()
+    expect(player.getAnalyzer()).toBe(engine.analyzers[1])
+    await player.dispose()
+    expect(engine.analyzers[0]?.disposeCalls).toBe(1)
+  })
+
+  it('preserves the analyzer creation error when failed candidate cleanup throws', async () => {
+    const engine = new FakeAudioEngine()
+    const failure = new GAudioError('ENGINE_ERROR', 'Analyzer initialization failed')
+    const analyzer = new FakeAnalyzer()
+    vi.spyOn(analyzer, 'dispose').mockImplementation(() => {
+      throw new Error('Analyzer cleanup failed')
+    })
+    const player = new AudioPlayer({
+      source: '/track.mp3',
+      analyzer: {
+        createAnalyzer: () => {
+          engine.emit('error', failure)
+          return analyzer as unknown as AudioAnalyzer
+        },
+      },
+    }, engine)
+
+    await expect(player.load()).rejects.toBe(failure)
+    expect(player.getAnalyzer()).toBeUndefined()
+    await player.dispose()
+    expect(analyzer.dispose).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['throw cancellation', 'emit another error'] as const)('keeps the first analyzer error when the factory goes on to %s', async (action) => {
+    const engine = new FakeAudioEngine()
+    const failure = new GAudioError('ENGINE_ERROR', 'Analyzer initialization failed')
+    const player = new AudioPlayer({
+      source: '/track.mp3',
+      analyzer: {
+        createAnalyzer: () => {
+          engine.emit('error', failure)
+          if (action === 'throw cancellation') {
+            throw new GAudioError('LOAD_ABORTED', 'Later cancellation')
+          }
+          engine.emit('error', new GAudioError('ENGINE_ERROR', 'Later error'))
+          return undefined
+        },
+      },
+    }, engine)
+    const errors: GAudioError[] = []
+    player.on('error', error => errors.push(error))
+
+    await expect(player.load()).rejects.toBe(failure)
     expect(player.getState()).toBe('error')
-    expect(states).toEqual(['loading', 'error'])
-    expect(publishedErrors).toEqual([analyzerError])
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toBe(failure)
+    await player.dispose()
+  })
+
+  it('keeps a replacement source idle when a failed analyzer replaces it during cleanup', async () => {
+    const engine = new FakeAudioEngine()
+    const analyzer = new FakeAnalyzer()
+    const player = new AudioPlayer({
+      source: '/first.mp3',
+      analyzer: {
+        createAnalyzer: () => {
+          engine.emit('error', new GAudioError('ENGINE_ERROR', 'Previous source failed'))
+          return analyzer as unknown as AudioAnalyzer
+        },
+      },
+    }, engine)
+    const errors: GAudioError[] = []
+    player.on('error', error => errors.push(error))
+    vi.spyOn(analyzer, 'dispose').mockImplementation(() => player.setSource('/second.mp3'))
+
+    await expect(player.load()).rejects.toMatchObject({ code: 'LOAD_ABORTED' })
+    expect(player.getState()).toBe('idle')
+    expect(player.getSource()?.url).toBe('/second.mp3')
+    expect(errors).toEqual([])
+    await player.dispose()
   })
 
   it('keeps a source replacement started by analyzer disposal', async () => {
@@ -1328,6 +1447,37 @@ describe('audioPlayer', () => {
     })
     expect(player.getState()).toBe('idle')
   })
+
+  it.each(['next', 'previous', 'selectPlaylistTrack', 'selectAudioTrack'] as const)(
+    'reports disposal during the idle callback of %s as an engine error',
+    async (command) => {
+      const engine = new FakeAudioEngine()
+      const player = new AudioPlayer({}, engine)
+      player.setPlaylist([
+        { source: '/first.mp3', audioTracks: [{ id: 'zh', source: '/zh.mp3' }] },
+        { source: '/second.mp3' },
+      ])
+      await player.selectPlaylistTrack(command === 'previous' ? 1 : 0)
+      const errors: GAudioError[] = []
+      player.on('error', error => errors.push(error))
+      player.on('statechange', (state) => {
+        if (state === 'idle') {
+          void player.dispose()
+        }
+      })
+      const navigation = command === 'selectAudioTrack'
+        ? player.selectAudioTrack('zh')
+        : command === 'selectPlaylistTrack' ? player.selectPlaylistTrack(1) : player[command]()
+
+      await expect(navigation).rejects.toMatchObject({
+        code: 'ENGINE_ERROR',
+        message: 'Audio operation was interrupted by player disposal',
+      })
+      expect(engine.loadedSources).toHaveLength(1)
+      expect(errors).toEqual([])
+      await player.dispose()
+    },
+  )
 
   it('does not let superseded playlist navigation load the replacement source', async () => {
     const engine = new FakeAudioEngine()
@@ -2241,6 +2391,20 @@ describe('audioPlayer', () => {
     await player.dispose()
   })
 
+  it('leaves adapters reusable when reading initial metadata throws', async () => {
+    const adapter = new FakeHlsAdapter(new FakeAudioEngine())
+    const metadataError = new Error('Title unavailable')
+    const metadata = {
+      get title(): string {
+        throw metadataError
+      },
+    }
+
+    expect(() => new AudioPlayer({ adapters: [adapter], mediaSession: { metadata } })).toThrow(metadataError)
+    const player = new AudioPlayer({ adapters: [adapter] })
+    await player.dispose()
+  })
+
   it('forwards adaptive events and uses the error event for fatal state changes', () => {
     const engine = new FakeAudioEngine()
     const player = new AudioPlayer({}, engine)
@@ -2391,6 +2555,147 @@ describe('audioPlayer', () => {
     expect(engine.isPlaying).toBe(false)
     expect(player.getState()).toBe('error')
     expect(errors).toEqual([playbackError])
+  })
+
+  it.each(['idle', 'joining'] as const)('rejects %s play when replacement aborts its prerequisite load', async (mode) => {
+    const engine = new DelayedLoadAudioEngine()
+    const player = new AudioPlayer({ source: '/first.mp3' }, engine)
+    const loading = mode === 'joining' ? player.load() : undefined
+    const playback = player.play()
+    await Promise.resolve()
+    expect(engine.loadedSources).toHaveLength(1)
+
+    // AI modified: before engine playback starts, both callers still depend on the same source.
+    player.setSource('/second.mp3')
+    await Promise.all([
+      loading && expect(loading).rejects.toMatchObject({ code: 'LOAD_ABORTED' }),
+      expect(playback).rejects.toMatchObject({ code: 'LOAD_ABORTED' }),
+    ])
+    engine.finishLoading()
+    expect(engine.playCalls).toBe(0)
+    expect(player.getState()).toBe('idle')
+    await player.dispose()
+  })
+
+  it.each([
+    ['idle', 'setSource'],
+    ['idle', 'load'],
+    ['joining', 'setSource'],
+    ['joining', 'load'],
+  ] as const)('resolves %s play when %s supersedes started playback', async (mode, command) => {
+    const engine = new DeferredPlayAudioEngine()
+    const player = new AudioPlayer({ source: '/first.mp3' }, engine)
+    const errors: GAudioError[] = []
+    player.on('error', error => errors.push(error))
+    const loading = mode === 'joining' ? player.load() : undefined
+    const playback = player.play()
+    await vi.waitFor(() => expect(engine.playCalls).toBe(1))
+
+    // AI modified: once playback starts only the load caller should observe cancellation.
+    const loadExpectation = loading && expect(loading).rejects.toMatchObject({ code: 'LOAD_ABORTED' })
+    const playExpectation = expect(playback).resolves.toBeUndefined()
+    const replacement = command === 'load' ? player.load() : player.setSource('/second.mp3')
+    await Promise.all([loadExpectation, playExpectation, replacement])
+    engine.failPlayback(new GAudioError('LOAD_ABORTED', 'Late obsolete playback rejection'))
+    await Promise.resolve()
+    expect(errors).toEqual([])
+    await player.dispose()
+  })
+
+  it.each(['ready', 'idle', 'joining'] as const)('keeps the first playback outcome for %s play after a second lifecycle event', async (entry) => {
+    for (const command of ['pause', 'stop', 'setSource'] as const) {
+      const engine = new DeferredPlayAudioEngine()
+      const player = new AudioPlayer({ source: '/first.mp3' }, engine)
+      if (entry === 'ready') {
+        await player.load()
+      }
+      const loading = entry === 'joining' ? player.load() : undefined
+      const playing = player.play()
+      await vi.waitFor(() => expect(engine.playCalls).toBe(1))
+      const failure = new GAudioError('ENGINE_ERROR', 'Later engine failure')
+      const loadExpectation = loading && (command === 'stop'
+        ? expect(loading).rejects.toBe(failure)
+        : expect(loading).rejects.toMatchObject({ code: command === 'pause' ? 'ENGINE_ERROR' : 'LOAD_ABORTED' }))
+
+      // AI modified: the playback attempt has ended even if its owning load is still settling.
+      if (command === 'stop') {
+        player.stop()
+        engine.emit('error', failure)
+      }
+      else {
+        if (command === 'pause') {
+          player.pause()
+        }
+        else {
+          player.setSource('/second.mp3')
+        }
+        void player.dispose()
+      }
+      await Promise.all([expect(playing).resolves.toBeUndefined(), loadExpectation])
+      engine.failPlayback(new GAudioError('LOAD_ABORTED', 'Obsolete playback'))
+      await player.dispose()
+    }
+  })
+
+  it('preserves a current engine play rejection even when its code is LOAD_ABORTED', async () => {
+    const engine = new DeferredPlayAudioEngine()
+    const player = new AudioPlayer({ source: '/first.mp3' }, engine)
+    const playback = player.play()
+    await vi.waitFor(() => expect(engine.playCalls).toBe(1))
+    const error = new GAudioError('LOAD_ABORTED', 'Playback cancelled by engine')
+    engine.failPlayback(error)
+    await expect(playback).rejects.toBe(error)
+    await player.dispose()
+  })
+
+  it.each([
+    { entry: 'play-ready', recovery: 'pause' },
+    { entry: 'play-ready', recovery: 'stop' },
+    { entry: 'play-ready', recovery: 'setSource' },
+    { entry: 'play-idle', recovery: 'pause' },
+    { entry: 'play-idle', recovery: 'stop' },
+    { entry: 'play-idle', recovery: 'setSource' },
+    { entry: 'autoplay-load', recovery: 'pause' },
+    { entry: 'autoplay-load', recovery: 'stop' },
+    { entry: 'autoplay-load', recovery: 'setSource' },
+  ] as const)('preserves playback rejection when an error listener calls $recovery during $entry', async ({ entry, recovery }) => {
+    const engine = new DeferredPlayAudioEngine()
+    const player = new AudioPlayer({
+      source: '/first.mp3',
+      autoplay: entry === 'autoplay-load',
+    }, engine)
+    if (entry === 'play-ready') {
+      await player.load()
+    }
+
+    const playbackError = new GAudioError('PLAYBACK_BLOCKED', 'Browser blocked playback')
+    const observedEvents: string[] = []
+    player.on('error', (publishedError) => {
+      expect(publishedError).toBe(playbackError)
+      observedEvents.push('error-listener')
+      if (recovery === 'setSource') {
+        player.setSource('/fallback.mp3')
+      }
+      else {
+        player[recovery]()
+      }
+    })
+
+    // AI modified: reentrant fallback controls inside error listeners cannot hide the originating playback rejection.
+    const operation = entry === 'autoplay-load' ? player.load() : player.play()
+    await vi.waitFor(() => expect(engine.playCalls).toBe(1))
+    engine.failPlayback(playbackError)
+
+    await expect(operation.catch((caughtError) => {
+      observedEvents.push('caller-catch')
+      throw caughtError
+    })).rejects.toBe(playbackError)
+    expect(observedEvents).toEqual(['error-listener', 'caller-catch'])
+    if (recovery === 'setSource') {
+      expect(player.getState()).toBe('idle')
+      expect(player.getSource()?.url).toBe('/fallback.mp3')
+    }
+    await player.dispose()
   })
 
   it('rejects autoplay load when source replacement silently releases its pending play', async () => {
@@ -2714,6 +3019,37 @@ describe('audioPlayer', () => {
     expect(player.getSource()).toMatchObject({ url: 'https://example.com/replacement.mp3' })
     expect(player.getState()).toBe('idle')
     expect(publishedErrors).toEqual([])
+  })
+
+  it.each(['stop', 'pause'] as const)('defers %s when an old play succeeds during replacement loading', async (command) => {
+    const engine = new DeferredPlayAudioEngine()
+    const player = new AudioPlayer({ source: '/first.mp3' }, engine)
+    await player.load()
+    const firstPlay = player.play()
+    player.setSource('/second.mp3')
+    await firstPlay
+
+    const replacement = createEngineOperationGate()
+    const load = vi.spyOn(engine, 'load').mockReturnValueOnce(replacement.completion)
+    const loading = player.load()
+    await Promise.resolve()
+    player[command]()
+    engine.finishPlayback()
+    await Promise.resolve()
+    expect(player.getState()).toBe('loading')
+    expect(engine.pauseCalls + engine.stopCalls).toBe(0)
+
+    // AI modified: a play issued before readiness must join the existing replacement load.
+    const playing = player.play()
+    replacement.resolve()
+    await vi.waitFor(() => expect(engine.playCalls).toBe(2))
+    expect(load).toHaveBeenCalledOnce()
+    expect(engine.stopCalls).toBe(command === 'stop' ? 1 : 0)
+    expect(engine.isPlaying).toBe(false)
+    engine.finishPlayback()
+    await Promise.all([loading, playing])
+    expect(player.getState()).toBe('playing')
+    await player.dispose()
   })
 
   it('does not let a pending play start a replacement source', async () => {
@@ -3863,6 +4199,52 @@ describe('audioPlayer', () => {
     expect(engine.playCalls).toBe(2)
   })
 
+  it.each([
+    ['idle', 'pause'],
+    ['idle', 'stop'],
+    ['loading', 'pause'],
+    ['loading', 'stop'],
+    ['ready', 'pause'],
+    ['ready', 'stop'],
+  ] as const)('honors an alternate track %s listener calling %s', async (phase, command) => {
+    const engine = new TimelineAudioEngine()
+    const player = new AudioPlayer({}, engine)
+    player.setPlaylist([{
+      source: '/en.mp3',
+      audioTracks: [{ id: 'en', source: '/en.mp3' }, { id: 'zh', source: '/zh.mp3' }],
+    }])
+    await player.play()
+    await player.seek(42)
+    player.on('statechange', (state) => {
+      if (state === phase) {
+        player[command]()
+      }
+    })
+
+    await player.selectAudioTrack('zh')
+    expect(engine.playCalls).toBe(1)
+    expect(player.isPaused()).toBe(true)
+    expect(player.getCurrentTime()).toBe(command === 'stop' ? 0 : 42)
+    await player.dispose()
+  })
+
+  it.each(['pause', 'stop'] as const)('honors %s before playlist navigation starts loading', async (command) => {
+    const engine = new TimelineAudioEngine()
+    const player = new AudioPlayer({}, engine)
+    player.setPlaylist([{ source: '/first.mp3' }, { source: '/second.mp3' }])
+    await player.play()
+    player.on('statechange', (state) => {
+      if (state === 'idle') {
+        player[command]()
+      }
+    })
+    await player.next({ autoplay: true })
+    expect(player.getPlaylistIndex()).toBe(1)
+    expect(engine.playCalls).toBe(1)
+    expect(player.isPaused()).toBe(true)
+    await player.dispose()
+  })
+
   it('does not restore alternate-track position after stop wins during loading', async () => {
     const engine = new DelayedReplacementAudioEngine()
     const player = new AudioPlayer({}, engine)
@@ -3888,6 +4270,38 @@ describe('audioPlayer', () => {
     expect(player.getCurrentTime()).toBe(0)
     expect(player.getState()).toBe('ready')
     expect(engine.playCalls).toBe(1)
+  })
+
+  it('cancels alternate-track restoration when a ready microtask starts a reload', async () => {
+    const engine = new FakeAudioEngine()
+    const player = new AudioPlayer({}, engine)
+    player.setPlaylist([{
+      source: '/en.mp3',
+      audioTracks: [{ id: 'en', source: '/en.mp3' }, { id: 'zh', source: '/zh.mp3' }],
+    }])
+    await player.play()
+    await player.seek(42)
+    const seek = vi.spyOn(engine, 'seek')
+    const reload = createEngineOperationGate()
+    let reloading: Promise<void> | undefined
+    player.on('statechange', (state) => {
+      if (state === 'ready' && !reloading) {
+        // AI modified: transfer ownership after ready but before the switch resumes its seek.
+        queueMicrotask(() => {
+          vi.spyOn(engine, 'load').mockReturnValueOnce(reload.completion)
+          reloading = player.load()
+        })
+      }
+    })
+
+    await expect(player.selectAudioTrack('zh')).rejects.toMatchObject({ code: 'LOAD_ABORTED' })
+    expect(player.getState()).toBe('loading')
+    expect(seek).not.toHaveBeenCalled()
+    expect(engine.playCalls).toBe(1)
+    reload.resolve()
+    await reloading
+    expect(player.getState()).toBe('ready')
+    await player.dispose()
   })
 
   it('rejects alternate-track selection when a ready listener replaces its source', async () => {
@@ -5003,6 +5417,23 @@ describe('audioPlayer', () => {
     engine.finishDisposal()
     await expect(disposal).resolves.toBeUndefined()
     expect(hasFinishedDisposal).toBe(true)
+  })
+
+  it('shares pending disposal with a synchronous callback from the engine', async () => {
+    const engine = new DeferredDisposalAudioEngine()
+    const player = new AudioPlayer({}, engine)
+    const disposeEngine = engine.dispose.bind(engine)
+    let nestedDisposal: Promise<void> | undefined
+    vi.spyOn(engine, 'dispose').mockImplementationOnce(() => {
+      nestedDisposal = player.dispose()
+      return disposeEngine()
+    })
+
+    const disposal = player.dispose()
+    expect(engine.disposeCalls).toBe(1)
+    expect(nestedDisposal).toBe(disposal)
+    engine.finishDisposal()
+    await disposal
   })
 
   it('accepts legacy injected engines whose dispose implementation returns void', async () => {

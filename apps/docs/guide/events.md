@@ -146,7 +146,7 @@ player.on('error', (error) => {
 | `MANIFEST_ERROR` | HLS or DASH manifest loading/parsing failed fatally. |
 | `SEGMENT_ERROR` | Media segment loading failed fatally. |
 | `ADAPTIVE_STREAM_ERROR` | Another fatal adaptive vendor failure occurred. |
-| `LOAD_ABORTED` | A newer source or disposal superseded an active load. |
+| `LOAD_ABORTED` | A new source or load superseded the active operation. Disposing the player interrupts pending operations with `ENGINE_ERROR`. |
 | `DECODE_FAILED` | Browser media decode failed. |
 | `PLAYBACK_BLOCKED` | Browser policy blocked playback, usually due to missing user gesture. |
 | `UNSUPPORTED_FORMAT` | Browser reported the media format is unsupported. |

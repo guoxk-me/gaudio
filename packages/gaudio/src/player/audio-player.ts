@@ -18,11 +18,15 @@ import { BrowserMediaSession } from './browser-media-session'
 
 const defaultAnalyzerFftSize = 2048
 
-interface ActiveLoadPlaybackIntent {
-  loadRequestId: number
+// AI modified: a load owns both its completion and the controls that may supersede autoplay.
+interface ActiveSourceLoad {
+  readonly completion: Promise<void>
+  readonly loadRequestId: number
   playbackIntentId: number
   positionIntentId: number
   shouldPlay: boolean
+  hasLatePlayback?: boolean
+  playback?: Promise<void>
   terminalError?: GAudioError
 }
 
@@ -35,10 +39,6 @@ interface ActivePlaybackAttempt {
 interface ActivePlayerEngineOperation {
   loadRequestId: number
   gate: EngineOperationGate
-  terminalError?: GAudioError
-}
-
-interface ActivePendingStopAttempt {
   terminalError?: GAudioError
 }
 
@@ -74,13 +74,11 @@ export class AudioPlayer {
   private positionResetIntentId = 0
   private activeLoadRequestId?: number
   private activeLoadError?: GAudioError
-  private activeLoadPlaybackIntent?: ActiveLoadPlaybackIntent
-  private activeLoadCompletion?: Promise<void>
+  private activeLoad?: ActiveSourceLoad
   private activeLoadEngineOperation?: ActivePlayerEngineOperation
   private readonly activePlaybackAttempts = new Set<ActivePlaybackAttempt>()
   private activePositionOperation?: ActivePlayerEngineOperation
   private activeAdaptiveOperation?: ActivePlayerEngineOperation
-  private activePendingStopAttempt?: ActivePendingStopAttempt
   private hasLoadedSource = false
   private isDisposed = false
   private hasPendingEngineDisposal = false
@@ -113,8 +111,7 @@ export class AudioPlayer {
       throw new TypeError('AudioPlayer cannot combine adapters with an explicit custom engine')
     }
 
-    // AI modified: the router owns protocol engines only when callers do not inject a custom engine.
-    this.engine = engine ?? new AudioEngineRouter({ adapters: options.adapters })
+    // AI modified: read caller-owned options before the router claims any adapters.
     this.analyzerOptions = this.playerAnalyzerOptions(options.analyzer)
     this.mediaSessionMetadata = typeof options.mediaSession === 'object' && options.mediaSession.metadata
       ? {
@@ -129,6 +126,8 @@ export class AudioPlayer {
         }
       : undefined
     this.shouldAutoplay = options.autoplay ?? false
+    // AI modified: the router owns protocol engines only when callers do not inject a custom engine.
+    this.engine = engine ?? new AudioEngineRouter({ adapters: options.adapters })
 
     try {
       const configuredCrossOrigin = options.crossOrigin
@@ -939,13 +938,15 @@ export class AudioPlayer {
     this.assertPlaylistIndex(index)
     this.playlistIndex = index
     this.selectedAudioTrackId = this.defaultAudioTrackId(this.playlist[index])
-    if (!this.replaceSource(this.activePlaylistSource())) {
-      // AI modified: superseded navigation must not load or autoplay the newer operation's source.
-      throw new GAudioError('LOAD_ABORTED', 'Playlist selection was superseded by a newer source operation')
+    const replacement = this.replaceSource(this.activePlaylistSource())
+    if (!replacement) {
+      // AI modified: idle callbacks can permanently dispose the player or just replace the selection.
+      throw this.loadInterruptionError('Playlist selection was superseded by a newer source operation')
     }
 
-    // AI modified: an explicit navigation option overrides the player-wide future-load default.
-    await this.loadSource(options.autoplay ?? this.shouldAutoplay)
+    // AI modified: an idle listener can cancel navigation autoplay before loading starts.
+    const shouldPlay = (options.autoplay ?? this.shouldAutoplay) && replacement.playbackIntentId === this.playbackIntentId
+    await this.loadSource(shouldPlay).completion
     // AI modified: ready listeners cannot dispose the player and still complete public navigation successfully.
     this.assertUsable()
   }
@@ -975,34 +976,35 @@ export class AudioPlayer {
       : options.autoplay
     this.selectedAudioTrackId = audioTrack.id
     // AI modified: alternate audio tracks are same-program source switches, so keep playlist context intact.
-    if (!this.replaceSource(audioTrack.source)) {
+    const replacement = this.replaceSource(audioTrack.source)
+    if (!replacement) {
       // AI modified: superseded track selection must not restore time or playback onto the newer source.
-      throw new GAudioError('LOAD_ABORTED', 'Audio track selection was superseded by a newer source operation')
+      throw this.loadInterruptionError('Audio track selection was superseded by a newer source operation')
     }
-    // AI modified: later source or position commands supersede only this replacement's continuity restore.
-    const positionIntentId = this.positionIntentId
-    const activeLoadCompletion = this.loadSource(false)
-    const playbackIntentId = this.playbackIntentId
-    await activeLoadCompletion
-    // AI modified: a ready listener that disposes the player terminates alternate-track selection.
-    this.assertUsable()
+    // AI modified: controls can supersede playback both during replacement and during the subsequent load.
+    const shouldResume = shouldPlayAfterLoad && replacement.playbackIntentId === this.playbackIntentId
+    const { completion, loadRequestId, playbackIntentId } = this.loadSource(false)
+    await completion
+    // AI modified: a ready listener may queue a reload before the continuity seek resumes.
+    if (this.isDisposed || loadRequestId !== this.loadRequestId) {
+      throw this.loadInterruptionError('Audio track selection was superseded before restoring its position')
+    }
 
-    if (shouldPreserveTime && positionIntentId === this.positionIntentId) {
+    if (shouldPreserveTime && replacement.positionIntentId === this.positionIntentId) {
       await this.seek(previousTime)
     }
 
-    if (shouldPlayAfterLoad && playbackIntentId === this.playbackIntentId) {
+    if (shouldResume && playbackIntentId === this.playbackIntentId) {
       await this.play()
     }
   }
 
-  private replaceSource(sourceInput: AudioSourceInput | undefined): boolean {
+  private replaceSource(sourceInput: AudioSourceInput | undefined): { playbackIntentId: number, positionIntentId: number } | undefined {
     const nextSource = sourceInput === undefined ? undefined : this.audioSourceForInput(sourceInput)
     const replacementRequestId = ++this.loadRequestId
-    // AI modified: replacing a source invalidates late playback completions before the replacement can load.
-    this.playbackIntentId += 1
-    // AI modified: a new source invalidates continuity seeks still owned by the previous source.
-    this.positionIntentId += 1
+    // AI modified: capture the replacement's own intents before teardown or idle listeners issue new controls.
+    const playbackIntentId = ++this.playbackIntentId
+    const positionIntentId = ++this.positionIntentId
     this.requestedPlayback = 'pause'
     const replacementCancellation = new GAudioError(
       'LOAD_ABORTED',
@@ -1046,6 +1048,8 @@ export class AudioPlayer {
     }
 
     return replacementRequestId === this.loadRequestId && !this.isDisposed
+      ? { playbackIntentId, positionIntentId }
+      : undefined
   }
 
   /**
@@ -1063,12 +1067,12 @@ export class AudioPlayer {
    */
   async load(): Promise<void> {
     this.assertUsable()
-    await this.loadSource(this.shouldAutoplay)
+    await this.loadSource(this.shouldAutoplay).completion
     // AI modified: a reentrant ready listener cannot turn disposal into a successful load.
     this.assertUsable()
   }
 
-  private loadSource(shouldPlayAfterLoad: boolean): Promise<void> {
+  private loadSource(shouldPlayAfterLoad: boolean): ActiveSourceLoad {
     if (!this.source) {
       const error = new GAudioError('SOURCE_UNAVAILABLE', 'Audio source is required before loading')
       this.publishError(error)
@@ -1098,7 +1102,9 @@ export class AudioPlayer {
     this.rejectActiveSourceOperations(loadCancellation)
     this.resolveActivePlaybackAttempts()
     this.hasLoadedSource = false
-    const activeLoadPlaybackIntent: ActiveLoadPlaybackIntent = {
+    const activeLoad: ActiveSourceLoad = {
+      // AI modified: register the load before any synchronous listener can join or cancel it.
+      completion: Promise.resolve().then(() => this.completeSourceLoad(activeLoad)),
       loadRequestId,
       playbackIntentId: this.playbackIntentId,
       positionIntentId: this.positionIntentId,
@@ -1106,20 +1112,14 @@ export class AudioPlayer {
     }
     this.activeLoadRequestId = loadRequestId
     this.activeLoadError = undefined
-    this.activeLoadPlaybackIntent = activeLoadPlaybackIntent
-    const activeLoadCompletion = Promise.resolve().then(
-      () => this.completeSourceLoad(loadRequestId, activeLoadPlaybackIntent),
-    )
-    this.activeLoadCompletion = activeLoadCompletion
+    this.activeLoad = activeLoad
     this.setState('loading')
 
-    return activeLoadCompletion
+    return activeLoad
   }
 
-  private async completeSourceLoad(
-    loadRequestId: number,
-    activeLoadPlaybackIntent: ActiveLoadPlaybackIntent,
-  ): Promise<void> {
+  private async completeSourceLoad(activeLoad: ActiveSourceLoad): Promise<void> {
+    const { loadRequestId } = activeLoad
     try {
       try {
         if (loadRequestId !== this.loadRequestId || this.isDisposed) {
@@ -1170,27 +1170,29 @@ export class AudioPlayer {
         throw this.loadInterruptionError('Audio load was superseded by a newer operation')
       }
 
-      this.hasLoadedSource = true
       // AI modified: analyzer creation remains part of the load attempt so emitted fatal errors cannot resolve it.
       this.activeLoadRequestId = loadRequestId
       this.activeLoadError = undefined
       try {
         try {
           this.ensureAnalyzer(loadRequestId)
-          if (this.activeLoadRequestId === loadRequestId && this.activeLoadError) {
-            throw this.activeLoadError
-          }
+          // AI modified: play can reuse the source only after analyzer initialization succeeds.
+          this.hasLoadedSource = true
         }
         catch (error) {
-          const activeLoadError = this.activeLoadRequestId === loadRequestId
-            ? this.activeLoadError
-            : undefined
-          if (error instanceof GAudioError && error.code === 'LOAD_ABORTED') {
+          if (loadRequestId !== this.loadRequestId || this.isDisposed) {
             throw error
           }
-          const playerError = activeLoadError ?? (error instanceof GAudioError
-            ? error
-            : new GAudioError('ENGINE_ERROR', 'Audio analyzer could not be created', error))
+          // AI modified: a synchronous engine failure precedes any later exception from the factory.
+          const failure = this.activeLoadError ?? error
+          if (failure instanceof GAudioError && failure.code === 'LOAD_ABORTED') {
+            // AI modified: a cancelled analyzer leaves no load to join, so play must retry from idle.
+            this.setState('idle')
+            throw failure
+          }
+          const playerError = failure instanceof GAudioError
+            ? failure
+            : new GAudioError('ENGINE_ERROR', 'Audio analyzer could not be created', failure)
           this.publishError(playerError)
           throw playerError
         }
@@ -1201,62 +1203,41 @@ export class AudioPlayer {
           this.activeLoadError = undefined
         }
       }
-      if (
-        activeLoadPlaybackIntent.positionIntentId < this.positionResetIntentId
+      // AI modified: correct late playback only after the replacement engine can accept controls.
+      const shouldResetPosition = activeLoad.positionIntentId < this.positionResetIntentId
         && this.positionResetIntentId === this.positionIntentId
-      ) {
-        const activePendingStopAttempt: ActivePendingStopAttempt = {}
-        this.activePendingStopAttempt = activePendingStopAttempt
-        // AI modified: apply a loading-time stop before ready observers can issue a newer playback command.
+      if (shouldResetPosition || activeLoad.hasLatePlayback) {
         try {
-          try {
+          if (shouldResetPosition) {
             this.engine.stop()
           }
-          catch (error) {
-            if (loadRequestId !== this.loadRequestId || this.isDisposed) {
-              throw this.loadInterruptionError('Audio load was superseded while applying its pending stop', error)
-            }
-            if (activePendingStopAttempt.terminalError) {
-              throw activePendingStopAttempt.terminalError
-            }
-            // AI modified: a failed pending stop must leave loading through the standard player error boundary.
-            const playerError = new GAudioError('ENGINE_ERROR', 'Audio source could not be stopped after loading', error)
-            if (this.state !== 'error') {
-              this.publishError(playerError)
-            }
-            throw playerError
-          }
-          if (loadRequestId !== this.loadRequestId || this.isDisposed) {
-            // AI modified: synchronous stop events can transfer ownership to a listener-selected source.
-            throw this.loadInterruptionError('Audio load was superseded while applying its pending stop')
-          }
-          if (activePendingStopAttempt.terminalError) {
-            // AI modified: a synchronous engine error owns the pending stop and rejects the joining load.
-            throw activePendingStopAttempt.terminalError
-          }
-          this.updateMediaSessionPosition()
-          // AI modified: position queries remain inside the pending-stop fatal-error boundary.
-          if (activePendingStopAttempt.terminalError) {
-            throw activePendingStopAttempt.terminalError
-          }
-          if (activeLoadPlaybackIntent.terminalError) {
-            throw activeLoadPlaybackIntent.terminalError
-          }
-          if (this.isDisposed) {
-            throw new GAudioError('ENGINE_ERROR', 'Audio load was interrupted by player disposal')
-          }
-          if (loadRequestId !== this.loadRequestId) {
-            throw new GAudioError('LOAD_ABORTED', 'Audio load was superseded while updating its stopped position')
+          else {
+            this.engine.pause()
           }
         }
-        finally {
-          if (this.activePendingStopAttempt === activePendingStopAttempt) {
-            this.activePendingStopAttempt = undefined
+        catch (error) {
+          if (loadRequestId !== this.loadRequestId || this.isDisposed) {
+            throw this.loadInterruptionError('Audio load was superseded while applying its pending control', error)
           }
+          if (activeLoad.terminalError) {
+            throw activeLoad.terminalError
+          }
+          const message = shouldResetPosition
+            ? 'Audio source could not be stopped after loading'
+            : 'Audio source could not be paused after loading'
+          const playerError = new GAudioError('ENGINE_ERROR', message, error)
+          this.publishError(playerError)
+          throw playerError
+        }
+        if (loadRequestId !== this.loadRequestId || this.isDisposed) {
+          throw this.loadInterruptionError('Audio load was superseded while applying its pending control')
+        }
+        if (shouldResetPosition && !activeLoad.terminalError) {
+          this.updateMediaSessionPosition()
         }
       }
-      if (activeLoadPlaybackIntent.terminalError) {
-        throw activeLoadPlaybackIntent.terminalError
+      if (activeLoad.terminalError) {
+        throw activeLoad.terminalError
       }
       if (this.isDisposed) {
         throw new GAudioError('ENGINE_ERROR', 'Audio load was interrupted by player disposal')
@@ -1267,8 +1248,8 @@ export class AudioPlayer {
       }
       this.setState('ready')
       // AI modified: ready observers cannot turn a synchronous fatal error into a successful load.
-      if (activeLoadPlaybackIntent.terminalError) {
-        throw activeLoadPlaybackIntent.terminalError
+      if (activeLoad.terminalError) {
+        throw activeLoad.terminalError
       }
       if (this.isDisposed) {
         throw new GAudioError('ENGINE_ERROR', 'Audio load was interrupted by player disposal')
@@ -1277,13 +1258,14 @@ export class AudioPlayer {
         throw new GAudioError('LOAD_ABORTED', 'Audio load was superseded after becoming ready')
       }
       if (
-        activeLoadPlaybackIntent.shouldPlay
-        && activeLoadPlaybackIntent.playbackIntentId === this.playbackIntentId
+        activeLoad.shouldPlay
+        && activeLoad.playbackIntentId === this.playbackIntentId
       ) {
-        // AI modified: the active load owns the single playback attempt requested before readiness.
-        await this.startPlayback()
-        if (activeLoadPlaybackIntent.terminalError) {
-          throw activeLoadPlaybackIntent.terminalError
+        // AI modified: play callers share the attempt's outcome independently of later load cancellation.
+        activeLoad.playback = this.startPlayback()
+        await activeLoad.playback
+        if (activeLoad.terminalError) {
+          throw activeLoad.terminalError
         }
         if (this.isDisposed) {
           throw new GAudioError('ENGINE_ERROR', 'Audio load was interrupted by player disposal')
@@ -1294,9 +1276,8 @@ export class AudioPlayer {
       }
     }
     finally {
-      if (this.activeLoadPlaybackIntent === activeLoadPlaybackIntent) {
-        this.activeLoadPlaybackIntent = undefined
-        this.activeLoadCompletion = undefined
+      if (this.activeLoad === activeLoad) {
+        this.activeLoad = undefined
       }
     }
   }
@@ -1314,30 +1295,37 @@ export class AudioPlayer {
    */
   async play(): Promise<void> {
     this.assertUsable()
+    let activeLoad: ActiveSourceLoad
     if (this.state === 'idle' || (this.state === 'error' && !this.hasLoadedSource)) {
       // AI modified: a play request retries failed loads but reuses sources that only failed during playback.
-      await this.loadSource(true)
-      this.assertUsable()
-      return
+      activeLoad = this.loadSource(true)
     }
-
-    if (this.state === 'loading') {
-      const activeLoadPlaybackIntent = this.activeLoadPlaybackIntent
-      const activeLoadCompletion = this.activeLoadCompletion
-
-      if (!activeLoadPlaybackIntent || !activeLoadCompletion) {
+    else if (this.state === 'loading') {
+      if (!this.activeLoad) {
         throw new GAudioError('ENGINE_ERROR', 'Active audio load is unavailable')
       }
 
       // AI modified: a play request during loading upgrades and joins the load instead of touching an unready engine.
-      activeLoadPlaybackIntent.shouldPlay = true
-      activeLoadPlaybackIntent.playbackIntentId = this.playbackIntentId
-      await activeLoadCompletion
-      this.assertUsable()
+      activeLoad = this.activeLoad
+      activeLoad.shouldPlay = true
+      activeLoad.playbackIntentId = this.playbackIntentId
+    }
+    else {
+      await this.startPlayback()
       return
     }
 
-    await this.startPlayback()
+    try {
+      await activeLoad.completion
+      this.assertUsable()
+    }
+    catch (error) {
+      // AI modified: only a play still waiting for its prerequisite inherits the load's failure.
+      if (activeLoad.playback) {
+        return activeLoad.playback
+      }
+      throw error
+    }
   }
 
   private startPlayback(): Promise<void> {
@@ -1394,8 +1382,7 @@ export class AudioPlayer {
       const playerError = error instanceof GAudioError
         ? error
         : new GAudioError('ENGINE_ERROR', 'Audio playback failed', error)
-      this.publishError(playerError)
-      activePlaybackAttempt.gate.reject(playerError)
+      this.rejectAndReportPlaybackFailure(activePlaybackAttempt, playerError)
       return
     }
 
@@ -1432,8 +1419,7 @@ export class AudioPlayer {
         const playerError = error instanceof GAudioError
           ? error
           : new GAudioError('ENGINE_ERROR', 'Audio playback could not honor the latest pause or stop request', error)
-        this.publishError(playerError)
-        activePlaybackAttempt.gate.reject(playerError)
+        this.rejectAndReportPlaybackFailure(activePlaybackAttempt, playerError)
         return
       }
     }
@@ -1445,7 +1431,18 @@ export class AudioPlayer {
     activePlaybackAttempt.gate.resolve()
   }
 
+  private rejectAndReportPlaybackFailure(attempt: ActivePlaybackAttempt, error: GAudioError): void {
+    // AI modified: settle first so synchronous recovery cannot rewrite the rejection.
+    attempt.gate.reject(error)
+    this.publishError(error)
+  }
+
   private enforceRequestedPlayback(): void {
+    // AI modified: an obsolete play must not stop an unready engine or move its load back to idle.
+    if (this.state === 'loading' && this.activeLoad) {
+      this.activeLoad.hasLatePlayback = true
+      return
+    }
     if (this.requestedPlayback === 'stop') {
       const stopLoadRequestId = this.loadRequestId
       const stopPlaybackIntentId = this.playbackIntentId
@@ -1716,128 +1713,74 @@ export class AudioPlayer {
       return this.activeDisposal
     }
 
+    // AI modified: publish the shared promise before any disposer can re-enter the player.
+    const disposal = createEngineOperationGate()
+    this.activeDisposal = disposal.completion.finally(() => {
+      this.activeDisposal = undefined
+    })
+    observeEngineOperation(() => this.releasePlayerResources(), disposal)
+    return this.activeDisposal
+  }
+
+  private async releasePlayerResources(): Promise<void> {
     const disposalErrors: unknown[] = []
-    let engineDisposal = Promise.resolve()
-
-    if (this.isDisposed) {
-      if (this.hasPendingMediaSessionDisposal) {
-        try {
-          // AI modified: a failed browser ownership handoff remains retryable after logical player disposal.
-          this.mediaSession?.dispose()
-          this.hasPendingMediaSessionDisposal = false
-        }
-        catch (error) {
-          disposalErrors.push(error)
-        }
-      }
-      if (this.removeEngineListeners.length > 0) {
-        try {
-          // AI modified: repeated disposal retries only engine subscriptions whose cleanup failed.
-          this.disconnectEngineEvents()
-        }
-        catch (error) {
-          disposalErrors.push(error)
-        }
-      }
-      if (this.hasPendingEngineDisposal) {
-        try {
-          this.hasPendingEngineDisposal = true
-          // AI modified: tolerate legacy JavaScript engines that still dispose synchronously.
-          engineDisposal = Promise.resolve(this.engine.dispose()).then(
-            () => {
-              this.hasPendingEngineDisposal = false
-            },
-            (error: unknown) => {
-              this.hasPendingEngineDisposal = true
-              throw error
-            },
-          )
-        }
-        catch (error) {
-          this.hasPendingEngineDisposal = true
-          disposalErrors.push(error)
-        }
-      }
-
-      return this.trackDisposal(engineDisposal, disposalErrors)
+    const isFirstDisposal = !this.isDisposed
+    if (isFirstDisposal) {
+      this.isDisposed = true
+      this.loadRequestId += 1
+      this.playbackIntentId += 1
+      const disposalError = new GAudioError('ENGINE_ERROR', 'Audio operation was interrupted by player disposal')
+      this.rejectActiveSourceOperations(disposalError)
+      this.rejectActivePlaybackAttempts(disposalError)
+      this.activeLoadRequestId = undefined
+      this.activeLoadError = undefined
+      this.activeLoad = undefined
+      this.hasPendingMediaSessionDisposal = !!this.mediaSession
+      this.hasPendingEngineDisposal = true
     }
 
-    // AI modified: disposed players reject future control operations and cannot be revived by late loads.
-    this.isDisposed = true
-    this.loadRequestId += 1
-    this.playbackIntentId += 1
-    const disposalError = new GAudioError('ENGINE_ERROR', 'Audio operation was interrupted by player disposal')
-    // AI modified: disposal settles every public async operation even when an injected engine never does.
-    this.rejectActiveSourceOperations(disposalError)
-    this.rejectActivePlaybackAttempts(disposalError)
-    this.activeLoadRequestId = undefined
-    this.activeLoadError = undefined
-    this.activeLoadPlaybackIntent = undefined
-    this.activeLoadCompletion = undefined
-
-    // AI modified: every owned resource gets one cleanup attempt even when an earlier disposer fails.
+    // AI modified: retries share the same release order and only revisit unfinished resources.
     try {
       this.disconnectEngineEvents()
     }
     catch (error) {
       disposalErrors.push(error)
     }
-    try {
-      this.releaseAnalyzer()
+    if (isFirstDisposal) {
+      try {
+        this.releaseAnalyzer()
+      }
+      catch (error) {
+        disposalErrors.push(error)
+      }
     }
-    catch (error) {
-      disposalErrors.push(error)
-    }
-    try {
-      this.mediaSession?.dispose()
-      this.hasPendingMediaSessionDisposal = false
-    }
-    catch (error) {
-      this.hasPendingMediaSessionDisposal = true
-      disposalErrors.push(error)
-    }
-    try {
-      this.hasPendingEngineDisposal = true
-      // AI modified: keep the Promise contract without crashing older synchronous engine implementations.
-      engineDisposal = Promise.resolve(this.engine.dispose()).then(
-        () => {
-          this.hasPendingEngineDisposal = false
-        },
-        (error: unknown) => {
-          this.hasPendingEngineDisposal = true
-          throw error
-        },
-      )
-    }
-    catch (error) {
-      // AI modified: failed engine cleanup remains retryable without repeating already released player resources.
-      this.hasPendingEngineDisposal = true
-      disposalErrors.push(error)
+    if (this.hasPendingMediaSessionDisposal) {
+      try {
+        this.mediaSession?.dispose()
+        this.hasPendingMediaSessionDisposal = false
+      }
+      catch (error) {
+        disposalErrors.push(error)
+      }
     }
     this.events.clear()
     this.source = undefined
     this.hasLoadedSource = false
     this.state = 'idle'
 
-    return this.trackDisposal(engineDisposal, disposalErrors)
-  }
-
-  private trackDisposal(engineDisposal: Promise<void>, disposalErrors: unknown[]): Promise<void> {
-    const cleanup = engineDisposal.catch((error: unknown) => {
-      disposalErrors.push(error)
-    }).then(() => {
-      if (disposalErrors.length > 0) {
-        throw disposalErrors[0]
+    if (this.hasPendingEngineDisposal) {
+      try {
+        // AI modified: await also accepts legacy engines that finish synchronously.
+        await this.engine.dispose()
+        this.hasPendingEngineDisposal = false
       }
-    })
-    // AI modified: concurrent dispose calls share one cleanup attempt; a rejection unlocks an explicit retry.
-    const activeDisposal = cleanup.finally(() => {
-      if (this.activeDisposal === activeDisposal) {
-        this.activeDisposal = undefined
+      catch (error) {
+        disposalErrors.push(error)
       }
-    })
-    this.activeDisposal = activeDisposal
-    return activeDisposal
+    }
+    if (disposalErrors.length > 0) {
+      throw disposalErrors[0]
+    }
   }
 
   private playerAnalyzerOptions(
@@ -1916,14 +1859,18 @@ export class AudioPlayer {
       throw error
     }
 
-    if (loadRequestId !== this.loadRequestId || this.isDisposed) {
+    // AI modified: a factory can report failure through the engine and still return a candidate.
+    const creationError = this.activeLoadRequestId === loadRequestId ? this.activeLoadError : undefined
+    if (creationError || loadRequestId !== this.loadRequestId || this.isDisposed) {
       let disposalError: unknown
       try {
-        // AI modified: a reentrant factory cannot return ownership to a superseded or disposed player.
         analyzer?.dispose()
       }
       catch (error) {
         disposalError = error
+      }
+      if (creationError && loadRequestId === this.loadRequestId && !this.isDisposed) {
+        throw creationError
       }
       throw this.loadInterruptionError(
         'Audio load was superseded while creating its analyzer',
@@ -2001,6 +1948,7 @@ export class AudioPlayer {
             if (
               !this.hasLoadedSource
               || this.requestedPlayback === 'stop'
+              || this.state === 'loading'
               || this.state === 'error'
               || !this.engine.isPaused()
               || this.engine.isEnded()
@@ -2066,8 +2014,8 @@ export class AudioPlayer {
         case 'error':
           this.connectEngineEvent(eventName, (error) => {
             if (this.activeLoadRequestId === this.loadRequestId) {
-              // AI modified: candidate errors stay private until fallback exhaustion makes one terminal.
-              this.activeLoadError = error
+              // AI modified: preserve the first error per candidate or analyzer until its load boundary.
+              this.activeLoadError ??= error
               if (this.activeLoadEngineOperation) {
                 this.rejectPlayerEngineOperation(this.activeLoadEngineOperation, error)
               }
@@ -2079,9 +2027,9 @@ export class AudioPlayer {
               }
               return
             }
-            if (this.activeLoadPlaybackIntent?.loadRequestId === this.loadRequestId) {
+            if (this.activeLoad?.loadRequestId === this.loadRequestId) {
               // AI modified: post-load bookkeeping remains part of load()'s fatal-error boundary.
-              this.activeLoadPlaybackIntent.terminalError ??= error
+              this.activeLoad.terminalError ??= error
             }
             // AI modified: one fatal event promptly terminates every current operation with the same identity.
             this.rejectActivePlaybackAttempts(error, this.loadRequestId)
@@ -2090,9 +2038,6 @@ export class AudioPlayer {
             }
             if (this.activeAdaptiveOperation?.loadRequestId === this.loadRequestId) {
               this.rejectPlayerEngineOperation(this.activeAdaptiveOperation, error)
-            }
-            if (this.activePendingStopAttempt) {
-              this.activePendingStopAttempt.terminalError ??= error
             }
             this.publishError(error)
           })
@@ -2161,11 +2106,15 @@ export class AudioPlayer {
   private loadInterruptionError(supersededMessage: string, cause?: unknown): GAudioError {
     // AI modified: permanent disposal is distinguishable from recoverable source supersession.
     return this.isDisposed
-      ? new GAudioError('ENGINE_ERROR', 'Audio load was interrupted by player disposal', cause)
+      ? new GAudioError('ENGINE_ERROR', 'Audio operation was interrupted by player disposal', cause)
       : new GAudioError('LOAD_ABORTED', supersededMessage, cause)
   }
 
   private rejectActiveSourceOperations(error: GAudioError): void {
+    // AI modified: a replacement during autoplay wins over disposal in the same turn.
+    if (this.activeLoad) {
+      this.activeLoad.terminalError ??= error
+    }
     if (this.activeLoadEngineOperation) {
       this.rejectPlayerEngineOperation(this.activeLoadEngineOperation, error)
     }

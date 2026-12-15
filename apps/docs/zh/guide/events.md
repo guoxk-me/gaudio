@@ -146,7 +146,7 @@ player.on('error', (error) => {
 | `MANIFEST_ERROR` | HLS 或 DASH manifest 加载/解析 fatal 失败。 |
 | `SEGMENT_ERROR` | 媒体分段加载 fatal 失败。 |
 | `ADAPTIVE_STREAM_ERROR` | 其他 fatal adaptive vendor 错误。 |
-| `LOAD_ABORTED` | 新 source 或 dispose 取代了 active load。 |
+| `LOAD_ABORTED` | 新音源或新的加载请求取代了当前操作。销毁播放器时，未完成的操作会收到 `ENGINE_ERROR`。 |
 | `DECODE_FAILED` | 浏览器媒体解码失败。 |
 | `PLAYBACK_BLOCKED` | 浏览器策略阻止播放，通常是缺少用户手势。 |
 | `UNSUPPORTED_FORMAT` | 浏览器报告媒体格式不支持。 |
