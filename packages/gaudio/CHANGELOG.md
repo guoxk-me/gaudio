@@ -1,6 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## 0.4.0 - 2026-12-15
+
+- Initial public preview of GAudio, available through the `next` dist-tag.
+- Kept playback results consistent when pause, stop, source replacement, or disposal interrupts a pending play request.
+- Prevented late playback and alternate-track seeks from interfering with a new load. Released failed analyzer instances before retries.
 
 - Kept DASH UTC synchronization and XLink fallback failures recoverable instead of terminating playback initialization.
 - Preserved newer playback and position controls during HLS configuration reloads, including explicit paused player state.
@@ -14,7 +18,6 @@
 - Made eight browser-specific `AudioEngine` members optional with documented player/router fallbacks, while retaining required playback and asynchronous cleanup contracts.
 - Strengthened adaptive configuration types and added independent Chromium, Firefox, and WebKit core media regressions to CI.
 
-- Prepared the initial public prerelease of GAudio.
 - Added the core `AudioPlayer`, typed events, playlist support, fallback sources, alternate audio tracks, Media Session integration, and Web Audio analysis helpers.
 - Added optional HLS and DASH entry points with adaptive playback presets, content-type tuning, manifest/segment events, variant reporting, and quality controls where supported.
 - Prepared ESM, CommonJS, and TypeScript declaration entry points for `gaudio`, `gaudio/hls`, and `gaudio/dash`.

@@ -13,10 +13,18 @@ const capabilityGroups = computed(() => [
 
 <template>
   <section class="lifecycle-section workflow-section" aria-labelledby="workflow-title">
-    <div class="lifecycle-heading"><p class="eyebrow">{{ isChinese ? '跟随你的开发流程' : 'FITS THE WAY YOU BUILD' }}</p><h2 id="workflow-title">{{ isChinese ? '足够简单，可以即刻开始。\n足够完整，支持继续构建。' : 'A small surface.\nRoom to build something great.' }}</h2></div>
+    <div class="lifecycle-heading">
+      <p class="eyebrow">
+        {{ isChinese ? '跟随你的开发流程' : 'FITS THE WAY YOU BUILD' }}
+      </p><h2 id="workflow-title">
+        {{ isChinese ? '足够简单，可以即刻开始。\n足够完整，支持继续构建。' : 'A small surface.\nRoom to build something great.' }}
+      </h2>
+    </div>
     <div class="workflow-grid">
       <NuxtLink v-for="capability in capabilityGroups" :key="capability.name" class="workflow-card" :to="(isChinese ? '/zh' : '') + capability.path">
-        <div class="workflow-card__top"><component :is="capability.icon" :size="21" stroke-width="1.5" aria-hidden="true" /><span>{{ capability.name }}</span><ArrowUpRight :size="15" aria-hidden="true" /></div>
+        <div class="workflow-card__top">
+          <component :is="capability.icon" :size="21" stroke-width="1.5" aria-hidden="true" /><span>{{ capability.name }}</span><ArrowUpRight :size="15" aria-hidden="true" />
+        </div>
         <h3>{{ capability.title }}</h3><p>{{ capability.body }}</p><code>{{ capability.code }}</code>
       </NuxtLink>
     </div>

@@ -292,6 +292,7 @@ describe('documentation application', () => {
       dependabotConfiguration,
       continuousIntegrationWorkflow,
       documentationWorkflow,
+      vercelConfiguration,
       releaseWorkflow,
       playwrightConfiguration,
       vitePreviewConfiguration,
@@ -308,6 +309,7 @@ describe('documentation application', () => {
       readFile(resolve(docsRoot, '../../.github/dependabot.yml'), 'utf8'),
       readFile(resolve(docsRoot, '../../.github/workflows/ci.yml'), 'utf8'),
       readFile(resolve(docsRoot, '../../.github/workflows/docs.yml'), 'utf8'),
+      readFile(resolve(docsRoot, 'vercel.json'), 'utf8'),
       readFile(resolve(docsRoot, '../../.github/workflows/release.yml'), 'utf8'),
       readFile(resolve(docsRoot, '../../playwright.config.ts'), 'utf8'),
       readFile(resolve(docsRoot, 'vite.preview.config.ts'), 'utf8'),
@@ -348,6 +350,13 @@ describe('documentation application', () => {
     expect(documentationWorkflow).toContain('pnpm --filter @gaudio/docs build:ssr')
     expect(documentationWorkflow).toContain('pnpm --filter @gaudio/docs e2e')
     expect(documentationWorkflow).toContain('DOCS_E2E_USE_EXISTING_BUILD: "true"')
+    // AI modified: standalone Vercel builds must also produce the library exports before Nuxt starts.
+    expect(JSON.parse(vercelConfiguration)).toMatchObject({ buildCommand: 'pnpm -w run docs:build' })
+    expect(JSON.parse(turboConfiguration)).toMatchObject({ tasks: { build: { dependsOn: ['^build'] } } })
+    const deploymentJob = documentationWorkflow.split('\n  deploy:\n')[1] ?? ''
+    const installIndex = deploymentJob.indexOf('pnpm install --frozen-lockfile')
+    expect(installIndex).toBeGreaterThanOrEqual(0)
+    expect(deploymentJob.indexOf('pnpm dlx vercel@59.1.4 build')).toBeGreaterThan(installIndex)
     expect(documentationWorkflow).toContain('pnpm dlx vercel@59.1.4 build --prod')
     expect(documentationWorkflow).toContain('pnpm dlx vercel@59.1.4 deploy --prebuilt --prod')
     expect(documentationWorkflow).toContain('pnpm dlx vercel@59.1.4 deploy --prebuilt --yes')
@@ -364,6 +373,7 @@ describe('documentation application', () => {
     }
     // AI modified: the root Playwright config must share the docs suite's ESM loader and compilation cache.
     expect(rootPackageJson.type).toBe('module')
+    expect(rootPackageJson.scripts?.['docs:build']).toBe('turbo run build --filter=@gaudio/docs')
     // AI modified: ignored root E2E configuration must be linted explicitly by the repository gate.
     expect(rootPackageJson.scripts?.lint).toContain('eslint --no-ignore eslint.config.mjs playwright.config.ts')
     expect(playwrightConfiguration).toContain('const workspaceRoot = import.meta.dirname')
@@ -471,7 +481,8 @@ describe('documentation application', () => {
     expect(nuxtConfig).toContain('exclude: [\'/zh/api/**\', \'/__docs/**\']')
     // AI modified: English declarations remain canonical while the Nuxt page mirrors links inside /zh/api.
     expect(documentationPage).toContain('const isChineseApiMirror')
-    expect(documentationPage).toContain('contentPath.value.toLocaleLowerCase()')
+    // AI modified: API paths must not depend on the reader's browser language.
+    expect(documentationPage).toContain('contentPath.value.toLowerCase()')
     expect(documentationPage).toContain('const canonicalPath = computed')
     expect(documentationPage).toContain(':lang="isChineseApiMirror ? \'en-US\' : undefined"')
     expect(documentationPage).toContain('const localePrefix = isChinese.value')

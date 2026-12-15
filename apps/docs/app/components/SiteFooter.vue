@@ -36,7 +36,9 @@ const licenseUrl = useDocumentationAsset('THIRD_PARTY_LICENSES.txt')
         <NuxtLink :to="isChinese ? '/zh/guide/events' : '/guide/events'">
           {{ isChinese ? '事件与错误' : 'Events & Errors' }}
         </NuxtLink>
-        <NuxtLink :to="isChinese ? '/zh/examples' : '/examples'">{{ isChinese ? '运行示例' : 'Examples' }}</NuxtLink>
+        <NuxtLink :to="isChinese ? '/zh/examples' : '/examples'">
+          {{ isChinese ? '运行示例' : 'Examples' }}
+        </NuxtLink>
         <NuxtLink :to="isChinese ? '/zh/player-studio' : '/player-studio'">
           Player Studio
         </NuxtLink>

@@ -18,6 +18,8 @@ const emit = defineEmits<{
 }>()
 
 const { isChinese } = useDocumentationLocale()
+// AI modified: only captured matches become marks, leaving all documentation text escaped by Vue.
+const snippetHighlight = /<mark>(.*?)<\/mark>/gs
 const query = shallowRef('')
 const searchResults = ref<SearchDisplayResult[]>([])
 const isSearching = shallowRef(false)
@@ -30,7 +32,8 @@ const publishedApiRouteByLookupPath = new Map<string, string>(
       .replace(/\/index$/, '')
     const publishedRoute = `/api${routeSuffix}`
 
-    return [publishedRoute.toLocaleLowerCase(), publishedRoute]
+    // AI modified: TypeDoc route keys must match the content index in every browser locale.
+    return [publishedRoute.toLowerCase(), publishedRoute]
   }),
 )
 let searchRequestId = 0
@@ -43,13 +46,12 @@ const quickLinks = computed(() => [
 const results = computed<SearchDisplayResult[]>(() => query.value.trim() ? searchResults.value : quickLinks.value)
 
 function publishedSearchPath(searchId: string): string {
-  const [searchPath, fragment] = searchId.split('#', 2)
-  const localePrefix = searchPath?.startsWith('/zh/') ? '/zh' : ''
-  const englishPath = localePrefix ? searchPath?.slice(localePrefix.length) : searchPath
-  // AI modified: Content's lowercase lookup keys return to the reviewed TypeDoc symbol casing in public URLs.
-  const publishedPath = publishedApiRouteByLookupPath.get(englishPath?.toLocaleLowerCase() ?? '') ?? englishPath ?? '/'
+  const [searchPath = '/', fragment] = searchId.split('#', 2)
+  // AI modified: both locales share one TypeDoc index, with case-sensitive public mirror routes.
+  const apiPath = publishedApiRouteByLookupPath.get(searchPath.toLowerCase())
+  const publishedPath = apiPath && isChinese.value ? `/zh${apiPath}` : apiPath ?? searchPath
 
-  return `${localePrefix}${publishedPath}${fragment ? `#${fragment}` : ''}`
+  return `${publishedPath}${fragment ? `#${fragment}` : ''}`
 }
 
 function close(): void {
@@ -81,7 +83,7 @@ watch(() => props.open, async (isOpen) => {
   }
 })
 
-watch(query, async (searchQuery) => {
+watch([query, isChinese], async ([searchQuery]) => {
   const searchTerm = searchQuery.trim()
   const requestId = ++searchRequestId
 
@@ -104,9 +106,9 @@ watch(query, async (searchQuery) => {
       return
     }
 
-    const localePrefix = isChinese.value ? '/zh/' : '/'
     searchResults.value = matches
-      .filter(searchMatch => isChinese.value ? searchMatch.id.startsWith(localePrefix) : !searchMatch.id.startsWith('/zh/'))
+      .filter(searchMatch => searchMatch.id.startsWith('/api')
+        || searchMatch.id.startsWith('/zh/') === isChinese.value)
       .slice(0, 12)
       .map(searchMatch => ({
         description: searchMatch.snippets?.content ?? searchMatch.content.slice(0, 150),
@@ -146,7 +148,12 @@ onBeforeUnmount(() => {
           <NuxtLink v-for="searchResult in results" :key="searchResult.path" :to="searchResult.path" @click="close">
             <span>{{ searchResult.section }}</span>
             <strong>{{ searchResult.title }}</strong>
-            <small v-if="searchResult.description">{{ searchResult.description }}</small>
+            <small v-if="searchResult.description">
+              <template v-for="(part, index) in searchResult.description.split(snippetHighlight)" :key="index">
+                <mark v-if="index % 2 === 1">{{ part }}</mark>
+                <template v-else>{{ part }}</template>
+              </template>
+            </small>
           </NuxtLink>
           <div v-if="!isSearching && results.length === 0" class="search-empty">
             <strong>{{ isChinese ? '没有找到结果' : 'No results found' }}</strong>

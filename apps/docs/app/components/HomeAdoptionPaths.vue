@@ -14,8 +14,22 @@ const scenarios = computed(() => [
 
 <template>
   <section class="lifecycle-section scenario-section" aria-labelledby="examples-title">
-    <div class="scenario-section__heading"><div class="lifecycle-heading"><p class="eyebrow">{{ isChinese ? '从一个真实示例出发' : 'LESS GUESSWORK. MORE PLAY.' }}</p><h2 id="examples-title">{{ isChinese ? '听到效果。看到代码。' : 'Hear it. See how it works.' }}</h2><p>{{ isChinese ? '可运行的配方，为下一个播放体验提供起点。' : 'Working recipes for the audio experience you have in mind.' }}</p></div><NuxtLink :to="isChinese ? '/zh/examples' : '/examples'">{{ isChinese ? '浏览示例' : 'Explore examples' }}<ArrowRight :size="16" aria-hidden="true" /></NuxtLink></div>
-    <div class="scenario-list"><NuxtLink v-for="scenario in scenarios" :key="scenario.id" :to="{ path: isChinese ? '/zh/examples' : '/examples', query: { recipe: scenario.id } }"><component :is="scenario.icon" :size="23" stroke-width="1.5" aria-hidden="true" /><span>{{ scenario.name }}</span><code>{{ scenario.label }}</code><ArrowRight :size="14" aria-hidden="true" /></NuxtLink></div>
+    <div class="scenario-section__heading">
+      <div class="lifecycle-heading">
+        <p class="eyebrow">
+          {{ isChinese ? '从一个真实示例出发' : 'LESS GUESSWORK. MORE PLAY.' }}
+        </p><h2 id="examples-title">
+          {{ isChinese ? '听到效果。看到代码。' : 'Hear it. See how it works.' }}
+        </h2><p>{{ isChinese ? '可运行的配方，为下一个播放体验提供起点。' : 'Working recipes for the audio experience you have in mind.' }}</p>
+      </div><NuxtLink :to="isChinese ? '/zh/examples' : '/examples'">
+        {{ isChinese ? '浏览示例' : 'Explore examples' }}<ArrowRight :size="16" aria-hidden="true" />
+      </NuxtLink>
+    </div>
+    <div class="scenario-list">
+      <NuxtLink v-for="scenario in scenarios" :key="scenario.id" :to="{ path: isChinese ? '/zh/examples' : '/examples', query: { recipe: scenario.id } }">
+        <component :is="scenario.icon" :size="23" stroke-width="1.5" aria-hidden="true" /><span>{{ scenario.name }}</span><code>{{ scenario.label }}</code><ArrowRight :size="14" aria-hidden="true" />
+      </NuxtLink>
+    </div>
   </section>
 </template>
 

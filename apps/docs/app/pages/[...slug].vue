@@ -6,8 +6,9 @@ const route = useRoute()
 const { isChinese } = useDocumentationLocale()
 const isChineseApiMirror = computed(() => route.path.startsWith('/zh/api'))
 const contentPath = computed(() => isChineseApiMirror.value ? route.path.slice('/zh'.length) : route.path)
+// AI modified: use the same locale-independent API keys as the generated content and search index.
 const contentLookupPath = computed(() => contentPath.value.startsWith('/api/')
-  ? contentPath.value.toLocaleLowerCase()
+  ? contentPath.value.toLowerCase()
   : contentPath.value)
 
 const { data: page } = await useAsyncData(`documentation:${route.path}`, () => (
@@ -19,7 +20,8 @@ if (!page.value) {
   throw createError({ statusCode: 404, statusMessage: isChinese.value ? '页面未找到' : 'Page not found' })
 }
 
-const isGuide = computed(() => contentPath.value.startsWith('/guide/'))
+// AI modified: translated guides have their own content paths but share guide navigation.
+const isGuide = computed(() => route.path.startsWith('/guide/') || route.path.startsWith('/zh/guide/'))
 const apiDocuments = isGuide.value
   ? ref<{ id: string, title: string }[]>([])
   : await useAsyncData('api-navigation', () => (

@@ -375,7 +375,7 @@ oscillator.stop()
 await audioContext.close()
 ```
 
-See the [GAudio documentation](https://guoxk-me.github.io/gaudio/) for bilingual guides, API reference, and interactive examples with adaptive quality controls and a canvas spectrum visualizer.
+Read the [English guides](https://github.com/guoxk-me/gaudio/tree/main/apps/docs/guide) or [中文指南](https://github.com/guoxk-me/gaudio/tree/main/apps/docs/zh/guide). The [repository](https://github.com/guoxk-me/gaudio#readme) includes interactive examples with adaptive quality controls and a canvas spectrum visualizer.
 
 ## Support and security
 

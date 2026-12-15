@@ -37,29 +37,49 @@ onBeforeUnmount(() => clearTimeout(copyTimer))
   <section class="sonic-hero" aria-labelledby="hero-title">
     <div class="sonic-hero__grid">
       <div class="sonic-hero__copy">
-        <p class="sonic-hero__eyebrow"><span />{{ isChinese ? '为 Web 开发者而生的音频工具' : 'THE SOUND OF A BETTER WEB' }}</p>
+        <p class="sonic-hero__eyebrow">
+          <span />{{ isChinese ? '为 Web 开发者而生的音频工具' : 'THE SOUND OF A BETTER WEB' }}
+        </p>
         <h1 id="hero-title">
-          <template v-if="isChinese">每一种音频，<br><em>同一个</em><br>播放生命周期。</template>
-          <template v-else>One lifecycle.<br><em>Every audio</em><br>source.</template>
+          <template v-if="isChinese">
+            每一种音频，<br><em>同一个</em><br>播放生命周期。
+          </template>
+          <template v-else>
+            One lifecycle.<br><em>Every audio</em><br>source.
+          </template>
         </h1>
-        <p class="sonic-hero__description">{{ isChinese ? '用一个类型安全的 API，掌控浏览器音频的播放、状态与资源清理。原生音频、HLS 和 DASH，从此有章可循。' : 'Bring playback, state, and cleanup into one typed API. Build browser audio that stays in sync, from a single MP3 to HLS and DASH.' }}</p>
+        <p class="sonic-hero__description">
+          {{ isChinese ? '用一个类型安全的 API，掌控浏览器音频的播放、状态与资源清理。原生音频、HLS 和 DASH，从此有章可循。' : 'Bring playback, state, and cleanup into one typed API. Build browser audio that stays in sync, from a single MP3 to HLS and DASH.' }}
+        </p>
         <div class="sonic-hero__actions">
-          <button class="primary-action" type="button" :disabled="player.isBusy.value" @click="tryPlayer"><Play :size="14" fill="currentColor" aria-hidden="true" />{{ isChinese ? '体验播放器' : 'Try the player' }}</button>
-          <NuxtLink class="secondary-action" :to="isChinese ? '/zh/guide/getting-started' : '/guide/getting-started'">{{ isChinese ? '开始使用' : 'Get started' }}<ArrowRight :size="16" aria-hidden="true" /></NuxtLink>
+          <button class="primary-action" type="button" :disabled="player.isBusy.value" @click="tryPlayer">
+            <Play :size="14" fill="currentColor" aria-hidden="true" />{{ isChinese ? '体验播放器' : 'Try the player' }}
+          </button>
+          <NuxtLink class="secondary-action" :to="isChinese ? '/zh/guide/getting-started' : '/guide/getting-started'">
+            {{ isChinese ? '开始使用' : 'Get started' }}<ArrowRight :size="16" aria-hidden="true" />
+          </NuxtLink>
         </div>
         <div class="sonic-hero__install">
           <Terminal :size="14" aria-hidden="true" /><code>pnpm add gaudio@next</code>
-          <button type="button" :aria-label="isChinese ? '复制安装命令' : 'Copy install command'" @click="copyInstall"><Check v-if="copyStatus === 'copied'" :size="14" aria-hidden="true" /><Copy v-else :size="14" aria-hidden="true" /></button>
+          <button type="button" :aria-label="isChinese ? '复制安装命令' : 'Copy install command'" @click="copyInstall">
+            <Check v-if="copyStatus === 'copied'" :size="14" aria-hidden="true" /><Copy v-else :size="14" aria-hidden="true" />
+          </button>
           <span class="sonic-hero__copy-status" role="status">{{ copyStatus === 'copied' ? (isChinese ? '已复制' : 'Copied') : copyStatus === 'failed' ? (isChinese ? '请手动复制' : 'Please copy manually') : '' }}</span>
         </div>
-        <p class="sonic-hero__release">MIT {{ isChinese ? '开源' : 'licensed' }}<span>·</span>TypeScript<span>·</span>{{ isChinese ? 'next 预发布版' : 'Currently in preview' }}</p>
+        <p class="sonic-hero__release">
+          MIT {{ isChinese ? '开源' : 'licensed' }}<span>·</span>TypeScript<span>·</span>{{ isChinese ? 'next 预发布版' : 'Currently in preview' }}
+        </p>
       </div>
       <div id="live-player" class="sonic-hero__player" tabindex="-1" :aria-label="isChinese ? '交互播放器' : 'Interactive player'">
         <HomeMiniPlayer :controller="player" />
-        <p class="sonic-hero__caption"><span />{{ isChinese ? '真实音频 · 实时频谱 · 由 gaudio 驱动' : 'REAL AUDIO. LIVE SIGNAL. POWERED BY GAUDIO.' }}</p>
+        <p class="sonic-hero__caption">
+          <span />{{ isChinese ? '真实音频 · 实时频谱 · 由 gaudio 驱动' : 'REAL AUDIO. LIVE SIGNAL. POWERED BY GAUDIO.' }}
+        </p>
       </div>
     </div>
-    <div class="sonic-hero__footnote"><span>{{ isChinese ? '你的界面。你的音频。统一的播放模型。' : 'Your interface. Your audio. One consistent foundation.' }}</span><div><code>Native audio</code><span>+</span><code>HLS</code><span>+</span><code>DASH</code></div></div>
+    <div class="sonic-hero__footnote">
+      <span>{{ isChinese ? '你的界面。你的音频。统一的播放模型。' : 'Your interface. Your audio. One consistent foundation.' }}</span><div><code>Native audio</code><span>+</span><code>HLS</code><span>+</span><code>DASH</code></div>
+    </div>
   </section>
 </template>
 
