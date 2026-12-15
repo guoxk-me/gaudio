@@ -5,7 +5,7 @@
   "description": "A browser-first TypeScript audio streaming library.",
   "author": "guoxk-me",
   "license": "MIT",
-  "homepage": "https://guoxk-me.github.io/gaudio/",
+  "homepage": "https://github.com/guoxk-me/gaudio#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/guoxk-me/gaudio.git"
