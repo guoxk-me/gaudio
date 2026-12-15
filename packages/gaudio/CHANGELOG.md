@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## 0.5.0 - 2026-12-15
 
 - Added `gaudio/lite` for native URL playback and optional reusable `target` buffers for frequency and waveform analysis.
 - Reduced event dispatch allocations and released player references after disposal.
