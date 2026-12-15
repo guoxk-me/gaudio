@@ -2875,6 +2875,13 @@ svg {
   line-height: 1.45;
 }
 
+/* AI modified: keep search highlights legible in both themes and on hovered rows. */
+.search-dialog__results mark {
+  background: var(--brand-soft);
+  color: var(--brand-primary);
+  font-weight: 650;
+}
+
 .search-empty {
   display: flex;
   min-height: 190px;

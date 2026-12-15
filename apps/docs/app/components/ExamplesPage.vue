@@ -24,22 +24,46 @@ useDocumentationHead({
 <template>
   <section class="recipes-page">
     <header class="recipes-page__intro">
-      <p class="eyebrow">{{ isChinese ? '动手体验 / EXAMPLES' : 'LEARN BY LISTENING / EXAMPLES' }}</p>
-      <h1 class="recipes-page__title">{{ isChinese ? '从一个好例子开始。' : 'Start with a working example.' }}</h1>
-      <p class="recipes-page__description">{{ isChinese ? '真实音频，精简代码。选一个场景，播放、观察，然后带进你的项目。' : 'Real audio. Focused code. Pick a recipe, hear it working, and make it your own.' }}</p>
+      <p class="eyebrow">
+        {{ isChinese ? '动手体验 / EXAMPLES' : 'LEARN BY LISTENING / EXAMPLES' }}
+      </p>
+      <h1 class="recipes-page__title">
+        {{ isChinese ? '从一个好例子开始。' : 'Start with a working example.' }}
+      </h1>
+      <p class="recipes-page__description">
+        {{ isChinese ? '真实音频，精简代码。选一个场景，播放、观察，然后带进你的项目。' : 'Real audio. Focused code. Pick a recipe, hear it working, and make it your own.' }}
+      </p>
     </header>
     <nav class="recipes-page__grid" :aria-label="isChinese ? '选择示例' : 'Choose an example'">
       <NuxtLink v-for="recipe in recipes" :key="recipe.id" :to="{ path: `${prefix}/examples`, query: { recipe: recipe.id }, hash: '#recipe' }" class="recipe-card" :class="{ 'is-selected': selectedRecipe.id === recipe.id }" :aria-current="selectedRecipe.id === recipe.id ? 'true' : undefined">
-        <div class="recipe-card__top"><component :is="recipe.icon" :size="20" aria-hidden="true" /><span>{{ recipe.tag }}</span></div>
-        <h2 class="recipe-card__title">{{ recipe.label }}<ArrowRight :size="16" aria-hidden="true" /></h2>
-        <p class="recipe-card__caption">{{ recipe.caption }}</p>
+        <div class="recipe-card__top">
+          <component :is="recipe.icon" :size="20" aria-hidden="true" /><span>{{ recipe.tag }}</span>
+        </div>
+        <h2 class="recipe-card__title">
+          {{ recipe.label }}<ArrowRight :size="16" aria-hidden="true" />
+        </h2>
+        <p class="recipe-card__caption">
+          {{ recipe.caption }}
+        </p>
       </NuxtLink>
     </nav>
     <section id="recipe" class="recipes-page__active" :aria-label="selectedRecipe.label">
-      <div class="recipes-page__section-header"><div><p class="eyebrow">{{ isChinese ? '运行与探索' : 'RUN & EXPLORE' }}</p><h2>{{ selectedRecipe.label }}</h2></div><NuxtLink :to="{ path: `${prefix}/examples`, query: { recipe: selectedRecipe.id }, hash: '#recipe' }" target="_blank" rel="noopener">{{ isChinese ? '独立打开' : 'Open separately' }} ↗</NuxtLink></div>
+      <div class="recipes-page__section-header">
+        <div>
+          <p class="eyebrow">
+            {{ isChinese ? '运行与探索' : 'RUN & EXPLORE' }}
+          </p><h2>{{ selectedRecipe.label }}</h2>
+        </div><NuxtLink :to="{ path: `${prefix}/examples`, query: { recipe: selectedRecipe.id }, hash: '#recipe' }" target="_blank" rel="noopener">
+          {{ isChinese ? '独立打开' : 'Open separately' }} ↗
+        </NuxtLink>
+      </div>
       <RecipePlayer :key="selectedRecipe.id" :recipe="selectedRecipe.id" :is-chinese="isChinese" />
     </section>
-    <aside class="recipes-page__studio"><div><h2>{{ isChinese ? '带上你自己的音频。' : 'Bring your own source.' }}</h2><p>{{ isChinese ? '在 Player Studio 中检查媒体源、运行时和播放事件。' : 'Inspect your media URL, runtime, and playback events in Player Studio.' }}</p></div><NuxtLink :to="`${prefix}/player-studio`">Player Studio <ArrowRight :size="16" aria-hidden="true" /></NuxtLink></aside>
+    <aside class="recipes-page__studio">
+      <div><h2>{{ isChinese ? '带上你自己的音频。' : 'Bring your own source.' }}</h2><p>{{ isChinese ? '在 Player Studio 中检查媒体源、运行时和播放事件。' : 'Inspect your media URL, runtime, and playback events in Player Studio.' }}</p></div><NuxtLink :to="`${prefix}/player-studio`">
+        Player Studio <ArrowRight :size="16" aria-hidden="true" />
+      </NuxtLink>
+    </aside>
   </section>
 </template>
 

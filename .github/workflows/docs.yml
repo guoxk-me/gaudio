@@ -117,6 +117,7 @@ jobs:
           --environment=${{ github.ref == 'refs/heads/main' && 'production' || 'preview' }}
           --token="$VERCEL_TOKEN"
           --cwd apps/docs
+      # AI modified: vercel.json runs the workspace build so local and CI builds share dependency order.
       - name: Build Vercel production artifact
         if: github.ref == 'refs/heads/main'
         run: pnpm dlx vercel@59.1.4 build --prod --token="$VERCEL_TOKEN" --cwd apps/docs

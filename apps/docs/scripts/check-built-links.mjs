@@ -1,6 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { dirname, extname, join, normalize, relative, resolve } from 'node:path'
 import process from 'node:process'
+import { alternateDocumentHash } from '../app/config/documentation-navigation.ts'
 import { docsBase, docsRoute } from '../lib/docs-base.ts'
 import { docsSiteUrl } from '../lib/docs-site.ts'
 
@@ -319,6 +320,18 @@ for (const pageFile of pageFiles) {
         : pageFile
       const englishUrl = productionUrl(englishPageFile)
       const chinesePageFile = `zh/${englishPageFile}`
+      // AI modified: language links depend on the current fragment, which static href checks cannot see.
+      if (englishPageFile.startsWith('guide/')) {
+        const guidePath = `/${pageFile.slice(0, -'/index.html'.length)}`
+        const translatedPage = pageFile === englishPageFile ? chinesePageFile : englishPageFile
+        for (const heading of pageMarkup.matchAll(/<h[1-6]\b[^>]*\sid=["']([^"']+)["']/gi)) {
+          const translatedHash = alternateDocumentHash(guidePath, `#${heading[1]}`)
+          checkedFragmentCount += 1
+          if (!translatedHash || !pageIdsByFile.get(translatedPage)?.has(translatedHash.slice(1))) {
+            brokenReferences.push(`${pageFile}#${heading[1]} -> missing translated heading in ${translatedPage}`)
+          }
+        }
+      }
       const expectedAlternates = new Map([
         ['en-US', englishUrl],
         ['zh-CN', productionUrl(chinesePageFile)],

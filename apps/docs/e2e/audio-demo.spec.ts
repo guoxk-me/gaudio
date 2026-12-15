@@ -540,6 +540,18 @@ test('manual sources reconcile catalog and Media Session ownership', async ({ pa
   await expect(mediaSessionStatus).toContainText('none')
 })
 
+// AI modified: an unavailable source must not expose the previous track's timeline, even while pending.
+async function expectEmptyTimeline(page: Page, state: 'loading' | 'error'): Promise<void> {
+  await expect(page.locator('.gaudio-studio__time-label')).toHaveText(['0:00', '0:00'])
+  await expect(page.getByRole('slider', { name: 'Seek', exact: true })).toBeDisabled()
+  await page.getByRole('tab', { name: 'Live telemetry' }).click()
+  await expect(page.getByText('State', { exact: true }).locator('..')).toContainText(state)
+  await expect(page.getByText('Ended', { exact: true }).locator('..')).toContainText('no')
+  for (const rangeLabel of ['Buffered', 'Seekable', 'Played']) {
+    await expect(page.getByText(rangeLabel, { exact: true }).locator('..')).toContainText('none')
+  }
+}
+
 test('failed source loads expose a synchronized retryable state', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'mobile-chromium', 'The responsive shell is covered separately; failure recovery runs on each desktop engine.')
 
@@ -571,18 +583,10 @@ test('failed source loads expose a synchronized retryable state', async ({ page 
   await expect(sourceInput).toBeEnabled()
   await expect(page.getByRole('alert')).toContainText('Source operation failed')
   await expect(page.getByRole('heading', { name: 'Aurora Loop' })).toBeVisible()
-  await expect(page.locator('.gaudio-studio__time-label')).toHaveText(['0:00', '0:00'])
+  await expectEmptyTimeline(page, 'error')
   const seekSlider = page.getByRole('region', { name: 'Audio player controls' })
     .getByRole('slider', { name: 'Seek' })
-  await expect(seekSlider).toBeDisabled()
-
-  await page.getByRole('tab', { name: 'Live telemetry' }).click()
   const stateStatus = page.getByText('State', { exact: true }).locator('..')
-  await expect(stateStatus).toContainText('error')
-
-  for (const rangeLabel of ['Buffered', 'Seekable', 'Played']) {
-    await expect(page.getByText(rangeLabel, { exact: true }).locator('..')).toContainText('none')
-  }
 
   const sampleCatalog = page.getByRole('region', { name: 'Sample track catalog' })
   const auroraTrackButton = sampleCatalog.getByRole('button', { name: /Aurora Loop/ })
@@ -813,6 +817,19 @@ test('cleanup failures do not abort client-side navigation', async ({ page }, te
   })
   await page.getByRole('link', { name: 'GAudio home', exact: true }).first().click()
   await expect(page.locator('.sonic-player')).toBeVisible()
+
+  // AI modified: switching examples unmounts a separate player while the page stays open.
+  await page.goto(docsRoute('examples?recipe=analyzer#recipe'))
+  await page.locator('.prototype-transport__play').click()
+  await expect(page.locator('.prototype-transport__state')).toHaveText('playing')
+  await page.evaluate(() => {
+    Reflect.set(window, 'shouldThrowGaudioCleanupError', true)
+  })
+  await page.locator('.recipe-card').filter({ hasText: 'Basic playback' }).click()
+  await expect(page.locator('.recipe-player__spectrum')).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'shouldThrowGaudioCleanupError'))).toBe(false)
+  await page.locator('.prototype-transport__play').click()
+  await expect(page.locator('.prototype-transport__state')).toHaveText('playing')
 })
 
 test('homepage playback failures remain retryable', async ({ page }, testInfo) => {
@@ -909,6 +926,7 @@ test('API module roots hydrate before the Chinese mirror opens nested declaratio
 test('legacy routes and document search resolve to canonical case-preserving pages', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'mobile-chromium', 'Desktop search is paired with separate mobile navigation coverage.')
 
+  const searchDialog = page.getByRole('dialog', { name: 'Search documentation' })
   for (const legacyRoute of [
     'guide/getting-started.html',
     'guide/getting-started.md',
@@ -918,16 +936,233 @@ test('legacy routes and document search resolve to canonical case-preserving pag
     await page.goto(docsRoute(legacyRoute))
     await expect(page).toHaveURL(new RegExp(`${docsRoute('guide/getting-started')}$`))
     await expect(page.getByRole('heading', { name: 'Getting Started', level: 1 })).toBeVisible()
+    // AI modified: the SSR heading can appear before WebKit has loaded the layout's keyboard handler.
+    await expect.poll(async () => {
+      await page.keyboard.press('Control+k')
+      return searchDialog.count()
+    }).toBe(1)
+    await page.keyboard.press('Escape')
+    await expect(searchDialog).toHaveCount(0)
   }
 
   await page.goto(docsBase)
   await page.getByRole('button', { name: 'Search documentation' }).click()
-  const searchDialog = page.getByRole('dialog', { name: 'Search documentation' })
   await searchDialog.getByPlaceholder('Search guides, API, and examples…').fill('AudioPlayer')
   const audioPlayerResult = searchDialog.getByRole('link').filter({ hasText: 'Class: AudioPlayer' }).first()
 
   await expect(audioPlayerResult).toHaveAttribute('href', `${docsRoute('api/core/classes/AudioPlayer')}#class-audioplayer`)
+  await expect(searchDialog.locator('small mark').first()).toHaveText(/AudioPlayer/i)
+  await expect(searchDialog).not.toContainText(/<\/?mark>/)
   await audioPlayerResult.click()
   await expect(page).toHaveURL(new RegExp(`${docsRoute('api/core/classes/AudioPlayer')}#class-audioplayer$`))
   await expect(page.getByRole('heading', { name: 'Class: AudioPlayer' })).toBeVisible()
+})
+
+// AI modified: exercise translated guide navigation and the shared TypeDoc index through real links.
+test('Chinese guides keep their sidebar and adjacent pages', async ({ page }) => {
+  await page.goto(docsRoute('zh/guide/configuration'))
+  const sidebar = page.locator('.docs-sidebar')
+  await expect(sidebar.locator('a')).toHaveCount(6)
+  await expect(sidebar.locator('[aria-current="page"]')).toHaveText('配置')
+  await expect(page.locator('.docs-pager a').first()).toHaveAttribute('href', docsRoute('zh/guide/getting-started'))
+  await expect(page.locator('.docs-pager__link--next')).toHaveAttribute('href', docsRoute('zh/guide/recipes'))
+})
+
+test('Chinese search opens the case-preserving API mirror', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile-chromium', 'Desktop search uses the header button.')
+  await page.goto(docsRoute('zh/guide/getting-started'))
+  await page.getByRole('button', { name: '搜索文档' }).click()
+  const dialog = page.getByRole('dialog', { name: '搜索文档' })
+  await dialog.getByRole('searchbox').fill('AudioPlayer')
+  const classLink = dialog.getByRole('link').filter({ hasText: 'Class: AudioPlayer' }).first()
+  await expect(classLink).toHaveAttribute('href', `${docsRoute('zh/api/core/classes/AudioPlayer')}#class-audioplayer`)
+  await expect(dialog.locator('small mark').first()).toHaveText(/AudioPlayer/i)
+  await expect(dialog).not.toContainText(/<\/?mark>/)
+  await classLink.click()
+  await expect(page.locator('main')).toContainText('API 声明以英文为准')
+})
+
+test.describe('API search under a Turkish browser locale', () => {
+  test.use({ locale: 'tr-TR' })
+
+  test('Chinese API links retain the published uppercase I', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'chromium', 'Exercise locale-sensitive route lookup once.')
+    await page.goto(docsRoute('zh/guide/getting-started'))
+    await page.getByRole('button', { name: '搜索文档' }).click()
+    const dialog = page.getByRole('dialog', { name: '搜索文档' })
+    await dialog.getByRole('searchbox').fill('AudioSourceInput')
+    const typeLink = dialog.locator('a[href*="/type-aliases/audiosourceinput" i]').first()
+    await expect(typeLink).toHaveAttribute('href', docsRoute('zh/api/core/type-aliases/AudioSourceInput'))
+    await typeLink.click()
+    await expect(page.locator('main')).toContainText('API 声明以英文为准')
+    await expect(page.locator('main h1').first()).toContainText('AudioSourceInput')
+  })
+})
+
+// AI modified: let the first track end naturally before simulating failures on the next track.
+async function startPlaylistWithUnavailableSources(page: Page, unavailablePaths: string[]): Promise<void> {
+  await page.addInitScript((paths) => {
+    const nativeLoad = HTMLMediaElement.prototype.load
+    HTMLMediaElement.prototype.load = function () {
+      if (paths.some(path => this.src.endsWith(path))) {
+        this.removeAttribute('src')
+        queueMicrotask(() => this.dispatchEvent(new Event('error')))
+        return
+      }
+      nativeLoad.call(this)
+    }
+  }, unavailablePaths)
+  await page.goto(docsRoute('player-studio/'))
+  await page.getByRole('tab', { name: 'Playlist & utilities' }).click()
+  const preview = page.getByRole('button', { name: 'Run playlist preview' })
+  await preview.click()
+  await expect(preview).toBeEnabled()
+  const controls = page.getByRole('region', { name: 'Audio player controls' })
+  await controls.getByRole('button', { name: 'Play', exact: true }).click()
+}
+
+test('playlist continuation allows going back while the next track is still loading', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'Use one deterministic decoded playlist for automatic navigation.')
+  // AI modified: keep the request pending until the user navigates away, without relying on a timer.
+  const pendingTrack = Promise.withResolvers<void>()
+  await page.route('**/audio/mp3/signal-bloom.mp3', async (route) => {
+    await pendingTrack.promise
+    await route.continue()
+  })
+  try {
+    await startPlaylistWithUnavailableSources(page, [])
+    const panel = page.getByRole('tabpanel')
+    await expect(page.locator('.gaudio-studio__now-playing')).toContainText('loading', { timeout: 20_000 })
+    await expect(page.getByRole('heading', { name: 'Signal Bloom' })).toBeVisible()
+    await expect(panel).toContainText('index 1 / 0 audio tracks')
+    await expect(panel).toContainText('Signal Bloom · GAudio original')
+    await expect(panel.getByRole('button', { name: 'Next playlist track' })).toBeDisabled()
+    await expectEmptyTimeline(page, 'loading')
+    await page.getByRole('tab', { name: 'Playlist & utilities' }).click()
+    await panel.getByRole('button', { name: 'Previous playlist track' }).click()
+    await expect(panel).toContainText('index 0')
+    await expect(page.locator('.gaudio-studio__now-playing')).toContainText('ready')
+    await expect(page.getByRole('heading', { name: 'Aurora Loop' })).toBeVisible()
+  }
+  finally {
+    pendingTrack.resolve()
+  }
+})
+
+test('playlist continuation plays the decoded fallback track', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'Use one deterministic decoded playlist for automatic navigation.')
+  await startPlaylistWithUnavailableSources(page, ['/audio/mp3/signal-bloom.mp3'])
+  await expect(page.getByRole('tabpanel')).toContainText('index 1', { timeout: 20_000 })
+  await expect(page.getByRole('heading', { name: 'Signal Bloom' })).toBeVisible()
+  await expect(page.locator('.gaudio-studio__cover')).toHaveAttribute('src', docsRoute('cover/thumbs/signal-bloom.webp'))
+  // AI modified: a failed fallback still has a title and URL, so verify playback advances on this track.
+  await expect(page.locator('.gaudio-studio__now-playing').getByText('playing', { exact: true })).toBeVisible()
+  const controls = page.getByRole('region', { name: 'Audio player controls' })
+  await expect(controls.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  const seekSlider = controls.getByRole('slider', { name: 'Seek', exact: true })
+  const initialProgress = Number(await seekSlider.getAttribute('aria-valuenow'))
+  await expect.poll(async () => Number(await seekSlider.getAttribute('aria-valuenow'))).toBeGreaterThan(initialProgress)
+  await page.getByRole('tab', { name: 'Source', exact: true }).click()
+  await expect(page.locator('.gaudio-studio__source-summary')).toContainText('WAV · Signal Bloom')
+  await expect(page.locator('.gaudio-studio__source-summary code')).toHaveText(docsRoute('audio/wav/signal-bloom.wav'))
+  await expect(page.getByLabel('Source URL')).toHaveValue(docsRoute('audio/wav/signal-bloom.wav'))
+})
+
+test('playlist continuation preserves an edited source URL until the user loads it', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'Use one deterministic decoded playlist for automatic navigation.')
+  await startPlaylistWithUnavailableSources(page, ['/audio/mp3/signal-bloom.mp3'])
+  await page.getByRole('tab', { name: 'Source', exact: true }).click()
+  const sourceInput = page.getByLabel('Source URL')
+  const draftUrl = docsRoute('audio/mp3/city-lantern.mp3')
+  await sourceInput.fill(draftUrl)
+  const activeSource = page.locator('.gaudio-studio__source-summary code')
+  await expect(activeSource).toHaveText(docsRoute('audio/wav/signal-bloom.wav'), { timeout: 20_000 })
+  await expect(sourceInput).toHaveValue(draftUrl)
+  await page.getByRole('button', { name: 'Load source' }).click()
+  await expect(activeSource).toHaveText(draftUrl)
+  await expect(page.getByRole('heading', { name: 'City Lantern' })).toBeVisible()
+  await expect(page.locator('.gaudio-studio__now-playing').getByText('ready', { exact: true })).toBeVisible()
+})
+
+test('playlist continuation preserves a draft matching the failed primary URL', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'Use one deterministic decoded playlist for automatic navigation.')
+  await startPlaylistWithUnavailableSources(page, ['/audio/mp3/signal-bloom.mp3'])
+  await page.getByRole('tab', { name: 'Source', exact: true }).click()
+  const sourceInput = page.getByLabel('Source URL')
+  const draftUrl = docsRoute('audio/mp3/signal-bloom.mp3')
+  await sourceInput.fill(draftUrl)
+  await expect(page.locator('.gaudio-studio__source-summary code')).toHaveText(
+    docsRoute('audio/wav/signal-bloom.wav'),
+    { timeout: 20_000 },
+  )
+  expect(await sourceInput.inputValue()).toBe(draftUrl)
+})
+
+test('playlist continuation keeps navigation in sync when all sources fail', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'Use one deterministic decoded playlist for automatic navigation.')
+  await startPlaylistWithUnavailableSources(page, ['/audio/mp3/signal-bloom.mp3', '/audio/wav/signal-bloom.wav'])
+  const panel = page.getByRole('tabpanel')
+  await expect(page.locator('.gaudio-studio__now-playing')).toContainText('error', { timeout: 20_000 })
+  await expect(page.getByRole('alert')).toContainText('Source operation failed')
+  await expect(panel).toContainText('index 1 / 0 audio tracks / selected default')
+  await expect(panel).toContainText('Signal Bloom · GAudio original')
+  await expect(page.getByRole('heading', { name: 'Signal Bloom' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Next playlist track' })).toBeDisabled()
+  await expectEmptyTimeline(page, 'error')
+  await page.getByRole('tab', { name: 'Playlist & utilities' }).click()
+  const previous = panel.getByRole('button', { name: 'Previous playlist track' })
+  await expect(previous).toBeEnabled()
+  await previous.click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(panel).toContainText('index 0')
+  await expect(page.getByRole('heading', { name: 'Aurora Loop' })).toBeVisible()
+  await expect(page.getByRole('slider', { name: 'Seek', exact: true })).toBeEnabled()
+})
+
+test('analyzer recipe samples decoded audio after a denied first play', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'Use the same decoded audio engine as the analyzer preview check.')
+  await page.addInitScript(() => {
+    const nativePlay = HTMLMediaElement.prototype.play
+    // AI modified: deny exactly one request so the retry exercises real Web Audio sampling.
+    HTMLMediaElement.prototype.play = function () {
+      HTMLMediaElement.prototype.play = nativePlay
+      return Promise.reject(new DOMException('Playback rejected for test', 'NotAllowedError'))
+    }
+  })
+  await page.goto(docsRoute('examples?recipe=analyzer#recipe'))
+  const play = page.locator('.prototype-transport__play')
+  await play.click()
+  await expect(page.locator('.recipe-player__error')).toBeVisible()
+  await play.click()
+  await expect(page.locator('.prototype-transport__state')).toHaveText('playing')
+  await expect.poll(() => page.locator('.recipe-player__spectrum').evaluate(spectrum =>
+    Array.from(spectrum.querySelectorAll('span')).some(bar => Number.parseFloat(bar.style.height) > 3),
+  ), { timeout: 5_000 }).toBe(true)
+})
+
+test('changing guide language follows translated headings in both directions', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile-chromium', 'Desktop locale control is visible outside the mobile menu.')
+  const englishGuide = docsRoute('guide/getting-started')
+  const chineseGuide = docsRoute('zh/guide/getting-started')
+  const languageLink = page.locator('.header-locale')
+  await page.goto(`${englishGuide}?from=docs#audio-analysis`)
+  await languageLink.click()
+  await expect(page).toHaveURL(`${chineseGuide}?from=docs#${encodeURIComponent('音频分析')}`)
+  await expect(page.locator('#音频分析')).toBeInViewport()
+  await languageLink.click()
+  await expect(page).toHaveURL(`${englishGuide}?from=docs#audio-analysis`)
+  await expect(page.locator('#audio-analysis')).toBeInViewport()
+
+  await page.goto(`${englishGuide}#missing-section`)
+  await languageLink.click()
+  await expect(page).toHaveURL(chineseGuide)
+})
+
+test('changing language retains the selected recipe and anchor', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'mobile-chromium', 'Desktop locale control is visible outside the mobile menu.')
+  await page.goto(docsRoute('examples?recipe=dash#recipe'))
+  await expect(page.locator('#recipe h2')).toHaveText('DASH streaming')
+  await page.locator('.header-locale').click()
+  await expect(page).toHaveURL(`${docsRoute('zh/examples')}?recipe=dash#recipe`)
+  await expect(page.locator('#recipe h2')).toHaveText('DASH streaming')
 })

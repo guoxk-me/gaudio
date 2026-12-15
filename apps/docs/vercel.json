@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nuxtjs",
-  "buildCommand": "pnpm run build",
+  "buildCommand": "pnpm -w run docs:build",
   "outputDirectory": ".output/public"
 }

@@ -48,13 +48,27 @@ async function playRecipe(): Promise<void> {
   <div class="recipe-player" :class="{ 'recipe-player--compact': !showCode }">
     <div class="recipe-player__live">
       <PrototypeTransport :is-playing="isPlaying" :is-busy="isBusy" :current-time="currentTime" :duration="duration" :volume="volume" :state="state" :title="track.title" :cover="cover" :can-skip="recipe === 'playlist' && hasLoaded" :is-chinese="isChinese" @toggle="playRecipe" @seek="seekTo" @volume="setVolume" @next="nextTrack" />
-      <div v-if="recipe === 'analyzer'" class="recipe-player__spectrum" role="img" :aria-label="isChinese ? '音频实时频谱' : 'Live audio frequency spectrum'"><span v-for="(amplitude, index) in spectrum" :key="index" :style="{ height: `${Math.max(3, amplitude * 100)}%` }" /></div>
-      <p v-if="recipe === 'media-session'" class="recipe-player__hint">{{ hasLoaded ? (isMediaSessionSupported ? (isChinese ? '已设置媒体信息。试试键盘的播放 / 暂停键。' : 'Metadata is connected. Try your keyboard’s play / pause key.') : (isChinese ? '当前浏览器不支持 Media Session；网页播放仍可正常工作。' : 'This browser does not expose Media Session. In-page playback still works.')) : (isChinese ? '播放后，试试系统媒体控件。' : 'Press play, then try your system media controls.') }}</p>
-      <p v-if="error" class="recipe-player__error" role="alert">{{ error }}</p>
+      <div v-if="recipe === 'analyzer'" class="recipe-player__spectrum" role="img" :aria-label="isChinese ? '音频实时频谱' : 'Live audio frequency spectrum'">
+        <span v-for="(amplitude, index) in spectrum" :key="index" :style="{ height: `${Math.max(3, amplitude * 100)}%` }" />
+      </div>
+      <p v-if="recipe === 'media-session'" class="recipe-player__hint">
+        {{ hasLoaded ? (isMediaSessionSupported ? (isChinese ? '已设置媒体信息。试试键盘的播放 / 暂停键。' : 'Metadata is connected. Try your keyboard’s play / pause key.') : (isChinese ? '当前浏览器不支持 Media Session；网页播放仍可正常工作。' : 'This browser does not expose Media Session. In-page playback still works.')) : (isChinese ? '播放后，试试系统媒体控件。' : 'Press play, then try your system media controls.') }}
+      </p>
+      <p v-if="error" class="recipe-player__error" role="alert">
+        {{ error }}
+      </p>
       <div v-if="showCode" class="recipe-player__events">
-        <div class="recipe-player__event-heading"><span>PLAYER EVENTS</span><span>{{ isPlaying ? 'LIVE' : 'LISTENING' }}</span></div>
-        <ol v-if="events.length" class="recipe-player__event-list"><li v-for="event in events.slice(0, 5)" :key="event.id"><span>{{ String(event.id).padStart(2, '0') }}</span><code>{{ event.name }}</code><span>{{ event.detail }}</span></li></ol>
-        <p v-else class="recipe-player__hint">{{ isChinese ? '点击播放，观察真实事件。' : 'Press play to observe real player events.' }}</p>
+        <div class="recipe-player__event-heading">
+          <span>PLAYER EVENTS</span><span>{{ isPlaying ? 'LIVE' : 'LISTENING' }}</span>
+        </div>
+        <ol v-if="events.length" class="recipe-player__event-list">
+          <li v-for="event in events.slice(0, 5)" :key="event.id">
+            <span>{{ String(event.id).padStart(2, '0') }}</span><code>{{ event.name }}</code><span>{{ event.detail }}</span>
+          </li>
+        </ol>
+        <p v-else class="recipe-player__hint">
+          {{ isChinese ? '点击播放，观察真实事件。' : 'Press play to observe real player events.' }}
+        </p>
       </div>
     </div>
     <PrototypeCode v-if="showCode" :code="code" :is-chinese="isChinese" :label="recipe === 'hls' ? 'TypeScript · pnpm add hls.js' : recipe === 'dash' ? 'TypeScript · pnpm add dashjs' : 'TypeScript'" />

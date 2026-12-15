@@ -182,8 +182,15 @@ export function useGaudioDemo() {
   )
   const activeFormatFolder = shallowRef<string | undefined>(defaultDemoFormatFolder)
   const activeTrackId = shallowRef<string | undefined>(defaultDemoTrackId)
-  const sourceUrl = shallowRef(initialSampleUrl)
   const activeSourceUrl = shallowRef(initialSampleUrl)
+  // AI modified: an edited URL stays a draft even if the playlist temporarily selects the same URL.
+  const draftSourceUrl = shallowRef<string>()
+  const sourceUrl = computed({
+    get: () => draftSourceUrl.value ?? activeSourceUrl.value,
+    set: (url: string) => {
+      draftSourceUrl.value = url
+    },
+  })
   const protocolOverride = shallowRef<ProtocolOverride>('auto')
   const sourceMode = shallowRef<DemoSourceMode>('url-string')
   const playerState = shallowRef('idle')
@@ -505,7 +512,26 @@ export function useGaudioDemo() {
   function observePlayer(activePlayer: AudioPlayer): void {
     // AI modified: reflect native media lifecycle events through the stable AudioPlayer API.
     activePlayer.on('statechange', (state) => {
-      playerState.value = state
+      if (state === 'loading' || state === 'playing') {
+        // AI modified: clear prior player error alerts once a new load or playback starts.
+        operationError.value = undefined
+      }
+      // AI modified: show the new selection while the request is pending, then reflect the final fallback.
+      const hasFinishedLoading = playerState.value === 'loading' && (state === 'ready' || state === 'error')
+      if ((state === 'loading' || hasFinishedLoading) && activePlayer.getPlaylistIndex() >= 0) {
+        const selectedUrl = activePlayer.getSource()?.url
+        if (selectedUrl) {
+          reflectSourceOwnership(selectedUrl)
+          if (!activePlayer.getActiveAdaptivePlayback()) {
+            resetAdaptivePlaybackStatus()
+          }
+        }
+        // AI modified: a failed automatic transition has no metadata event to clear the previous timeline.
+        syncPlayerSnapshot()
+      }
+      else {
+        playerState.value = state
+      }
       addEvent(`statechange: ${state}`)
     })
 
@@ -603,7 +629,11 @@ export function useGaudioDemo() {
       updateMediaStatus()
       addEvent('ended')
     })
-    activePlayer.on('error', error => addEvent(`error: ${error.code}`))
+    activePlayer.on('error', (error) => {
+      // AI modified: surface asynchronous player errors, including failed playlist auto-advance, in the alert banner.
+      operationError.value = error.message || error.code
+      addEvent(`error: ${error.code}`)
+    })
   }
 
   async function applyActiveSample(): Promise<void> {
@@ -612,8 +642,8 @@ export function useGaudioDemo() {
 
     activeFormatFolder.value = formatGroup.folder
     activeTrackId.value = track.id
-    sourceUrl.value = demoSampleUrl(publicAssetBase, formatGroup.folder, track.id, formatGroup.extension)
-    activeSourceUrl.value = sourceUrl.value
+    activeSourceUrl.value = demoSampleUrl(publicAssetBase, formatGroup.folder, track.id, formatGroup.extension)
+    draftSourceUrl.value = undefined
     protocolOverride.value = 'auto'
     sourceMode.value = 'url-string'
     resetAdaptivePlaybackStatus()
@@ -686,6 +716,7 @@ export function useGaudioDemo() {
       resetAdaptivePlaybackStatus()
       player.setSource(requestedSource)
       reflectSourceOwnership(sourceRequest.sourceUrl)
+      draftSourceUrl.value = undefined
       await player.load()
       updateMediaStatus()
       updateBrowserSupport()
@@ -958,7 +989,7 @@ export function useGaudioDemo() {
       activeFormatFolder.value = formatGroup.folder
       activeTrackId.value = track.id
       activeSourceUrl.value = primarySource
-      sourceUrl.value = primarySource
+      draftSourceUrl.value = undefined
       protocolOverride.value = 'auto'
       sourceMode.value = 'url-string'
       setCatalogMediaSession(track)
@@ -968,27 +999,6 @@ export function useGaudioDemo() {
       updateMediaSessionStatus()
       addEvent('playlist preview loaded with distinct fallback and alternate sources')
     })
-  }
-
-  function reflectActivePlaylistSource(): void {
-    const playlistTrack = player.getPlaylist()[player.getPlaylistIndex()]
-    const selectedAudioTrack = player.getSelectedAudioTrack()
-    const selectedSource = selectedAudioTrack?.source ?? playlistTrack?.source
-    const selectedSourceUrl = typeof selectedSource === 'string'
-      ? selectedSource
-      : selectedSource?.url
-    const metadata = playlistTrack?.metadata ?? player.getMediaSessionMetadata()
-    const catalogTrack = demoTracks.find(track => (
-      track.title === metadata?.title && track.artist === metadata.artist
-    ))
-    const catalogSelection = selectedSourceUrl
-      ? catalogSelectionForSource(selectedSourceUrl, publicAssetBase)
-      : undefined
-
-    activeSourceUrl.value = selectedSourceUrl ?? activeSourceUrl.value
-    sourceUrl.value = selectedSourceUrl ?? sourceUrl.value
-    activeTrackId.value = catalogTrack?.id ?? activeTrackId.value
-    activeFormatFolder.value = catalogSelection?.formatGroup.folder ?? activeFormatFolder.value
   }
 
   async function selectAlternateAudioTrackPreview(): Promise<void> {
@@ -1006,10 +1016,7 @@ export function useGaudioDemo() {
         autoplay: 'preserve',
         preserveTime: true,
       })
-      reflectActivePlaylistSource()
       updateMediaStatus()
-      updatePlaylistStatus()
-      updateMediaSessionStatus()
       addEvent(`selected alternate audio track: ${alternateAudioTrack.id}`)
     })
   }
@@ -1024,10 +1031,7 @@ export function useGaudioDemo() {
         return
       }
 
-      reflectActivePlaylistSource()
       updateMediaStatus()
-      updatePlaylistStatus()
-      updateMediaSessionStatus()
       addEvent(`${direction} playlist track: ${player.getPlaylistIndex()}`)
     })
   }

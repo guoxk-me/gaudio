@@ -13,18 +13,40 @@ const importLabel = computed(() => selectedSource.value === 'native' ? 'import {
 
 <template>
   <section class="lifecycle-section lifecycle-architecture" aria-labelledby="architecture-title">
-    <div class="lifecycle-heading"><p class="eyebrow">{{ isChinese ? '统一的播放模型' : 'ONE CONSISTENT FOUNDATION' }}</p><h2 id="architecture-title">{{ isChinese ? '来源在变。\n你的 API 始终如一。' : 'Different sources.\nSame state of mind.' }}</h2><p>{{ isChinese ? '连接、控制、观察、释放。每种音频都遵循同一套生命周期。' : 'Connect, control, observe, release. Every source follows the same lifecycle.' }}</p></div>
+    <div class="lifecycle-heading">
+      <p class="eyebrow">
+        {{ isChinese ? '统一的播放模型' : 'ONE CONSISTENT FOUNDATION' }}
+      </p><h2 id="architecture-title">
+        {{ isChinese ? '来源在变。\n你的 API 始终如一。' : 'Different sources.\nSame state of mind.' }}
+      </h2><p>{{ isChinese ? '连接、控制、观察、释放。每种音频都遵循同一套生命周期。' : 'Connect, control, observe, release. Every source follows the same lifecycle.' }}</p>
+    </div>
     <div class="signal-board">
-      <div class="signal-board__top"><span><i />{{ isChinese ? '交互架构图' : 'EXPLORE THE ARCHITECTURE' }}</span><code>Source → Player → Browser</code></div>
-      <div class="signal-board__flow">
-        <div class="signal-stage"><p>{{ isChinese ? '选择来源' : 'YOUR SOURCE' }}</p><div class="signal-source-buttons" :aria-label="isChinese ? '架构示例来源' : 'Architecture source'"><button v-for="source in sources" :key="source" type="button" :aria-pressed="selectedSource === source" @click="selectedSource = source">{{ source === 'native' ? 'Native' : source.toUpperCase() }}</button></div><small>{{ selectedSource === 'native' ? 'MP3 · WAV · AAC · OGG' : selectedSource === 'hls' ? '.m3u8 · adaptive streaming' : '.mpd · adaptive streaming' }}</small></div>
-        <ArrowRight class="signal-connector" :size="24" aria-hidden="true" /><ArrowDown class="signal-connector-mobile" :size="20" aria-hidden="true" />
-        <div class="signal-core"><AudioLines :size="29" stroke-width="1.5" aria-hidden="true" /><strong>gaudio</strong><span>AudioPlayer</span><div><code>state</code><code>events</code><code>cleanup</code></div></div>
-        <ArrowRight class="signal-connector" :size="24" aria-hidden="true" /><ArrowDown class="signal-connector-mobile" :size="20" aria-hidden="true" />
-        <div class="signal-stage signal-runtime"><Cpu :size="26" stroke-width="1.5" aria-hidden="true" /><p>{{ isChinese ? '浏览器运行时' : 'BROWSER RUNTIME' }}</p><strong :key="selectedSource">{{ runtimeLabel }}</strong><small>{{ selectedSource === 'native' ? (isChinese ? '内置于核心包' : 'Built into the core') : (isChinese ? '仅在接入时加载' : 'Only when you add the adapter') }}</small></div>
+      <div class="signal-board__top">
+        <span><i />{{ isChinese ? '交互架构图' : 'EXPLORE THE ARCHITECTURE' }}</span><code>Source → Player → Browser</code>
       </div>
-      <div class="signal-board__import"><Code2 :size="16" aria-hidden="true" /><code>{{ importLabel }}</code></div>
-      <button class="signal-board__expand" type="button" :aria-expanded="isExpanded" aria-controls="runtime-details" @click="isExpanded = !isExpanded">{{ isChinese ? '看看内部如何协作' : 'A look under the hood' }}<ChevronDown :size="16" :class="{ 'is-expanded': isExpanded }" aria-hidden="true" /></button>
+      <div class="signal-board__flow">
+        <div class="signal-stage">
+          <p>{{ isChinese ? '选择来源' : 'YOUR SOURCE' }}</p><div class="signal-source-buttons" :aria-label="isChinese ? '架构示例来源' : 'Architecture source'">
+            <button v-for="source in sources" :key="source" type="button" :aria-pressed="selectedSource === source" @click="selectedSource = source">
+              {{ source === 'native' ? 'Native' : source.toUpperCase() }}
+            </button>
+          </div><small>{{ selectedSource === 'native' ? 'MP3 · WAV · AAC · OGG' : selectedSource === 'hls' ? '.m3u8 · adaptive streaming' : '.mpd · adaptive streaming' }}</small>
+        </div>
+        <ArrowRight class="signal-connector" :size="24" aria-hidden="true" /><ArrowDown class="signal-connector-mobile" :size="20" aria-hidden="true" />
+        <div class="signal-core">
+          <AudioLines :size="29" stroke-width="1.5" aria-hidden="true" /><strong>gaudio</strong><span>AudioPlayer</span><div><code>state</code><code>events</code><code>cleanup</code></div>
+        </div>
+        <ArrowRight class="signal-connector" :size="24" aria-hidden="true" /><ArrowDown class="signal-connector-mobile" :size="20" aria-hidden="true" />
+        <div class="signal-stage signal-runtime">
+          <Cpu :size="26" stroke-width="1.5" aria-hidden="true" /><p>{{ isChinese ? '浏览器运行时' : 'BROWSER RUNTIME' }}</p><strong :key="selectedSource">{{ runtimeLabel }}</strong><small>{{ selectedSource === 'native' ? (isChinese ? '内置于核心包' : 'Built into the core') : (isChinese ? '仅在接入时加载' : 'Only when you add the adapter') }}</small>
+        </div>
+      </div>
+      <div class="signal-board__import">
+        <Code2 :size="16" aria-hidden="true" /><code>{{ importLabel }}</code>
+      </div>
+      <button class="signal-board__expand" type="button" :aria-expanded="isExpanded" aria-controls="runtime-details" @click="isExpanded = !isExpanded">
+        {{ isChinese ? '看看内部如何协作' : 'A look under the hood' }}<ChevronDown :size="16" :class="{ 'is-expanded': isExpanded }" aria-hidden="true" />
+      </button>
       <div v-if="isExpanded" id="runtime-details" class="signal-board__details">
         <article><b>AudioEngineRouter</b><p>{{ isChinese ? '根据来源协议选择引擎，在切换时等待原资源释放。' : 'Selects an engine by source protocol and awaits cleanup when replacing a source.' }}</p></article>
         <article><b>Core + adapters</b><p>{{ isChinese ? '核心包不捆绑 hls.js 或 dash.js。通过独立入口接入需要的运行时。' : 'The core does not bundle hls.js or dash.js. Add the runtime you need through its own import.' }}</p></article>

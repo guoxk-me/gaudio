@@ -63,7 +63,10 @@ export function usePrototypePlayer() {
     if (spectrumTimer)
       clearInterval(spectrumTimer)
     spectrumTimer = undefined
-    player?.dispose()
+    // AI modified: a failed cleanup must not escape the outgoing recipe as an unhandled rejection.
+    void player?.dispose().catch((failure: unknown) => {
+      console.warn('GAudio recipe cleanup failed', failure)
+    })
     player = undefined
     state.value = 'idle'
     hasLoaded.value = false
@@ -115,6 +118,17 @@ export function usePrototypePlayer() {
         state.value = nextState
         recordEvent('statechange', nextState)
       })
+      // AI modified: a retry can be the first confirmed playback after the browser denies autoplay.
+      if (source.analyzer) {
+        activePlayer.once('playing', () => {
+          spectrumTimer = setInterval(() => {
+            if (document.hidden || !isPlaying.value)
+              return
+            const frequencies = readSpectrum()
+            spectrum.value = Array.from({ length: 32 }, (_, index) => (frequencies[index * 2] ?? 0) / 255)
+          }, 80)
+        })
+      }
       activePlayer.on('loadstart', () => recordEvent('loadstart'))
       activePlayer.on('loadedmetadata', ({ duration: seconds }) => {
         hasLoaded.value = true
@@ -141,15 +155,6 @@ export function usePrototypePlayer() {
         return
       hasLoaded.value = true
       refreshPlayback()
-      if (source.analyzer) {
-        spectrumTimer = setInterval(() => {
-          // AI modified: sampling pauses with playback and background tabs; displayed bins remain real FFT magnitudes.
-          if (document.hidden || !isPlaying.value)
-            return
-          const frequencies = readSpectrum()
-          spectrum.value = Array.from({ length: 32 }, (_, index) => (frequencies[index * 2] ?? 0) / 255)
-        }, 80)
-      }
     }
     catch (failure) {
       if (generation === requestGeneration) {

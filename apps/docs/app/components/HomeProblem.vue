@@ -12,8 +12,18 @@ const challenges = computed(() => [
 
 <template>
   <section class="lifecycle-section lifecycle-problem" aria-labelledby="problem-title">
-    <div class="lifecycle-heading"><p class="eyebrow">{{ isChinese ? '从播放，到交付' : 'BEYOND THE PLAY BUTTON' }}</p><h2 id="problem-title">{{ isChinese ? '播放很简单。\n让体验可靠，需要更多。' : 'Playing is the easy part.\nEverything around it adds up.' }}</h2><p>{{ isChinese ? 'gaudio 接住播放背后的复杂度，让你专注于用户听到的体验。' : 'gaudio handles the moving parts, so you can focus on the experience people hear.' }}</p></div>
-    <div class="lifecycle-problem__grid"><article v-for="challenge in challenges" :key="challenge.title"><component :is="challenge.icon" :size="22" stroke-width="1.5" aria-hidden="true" /><h3>{{ challenge.title }}</h3><p>{{ challenge.body }}</p></article></div>
+    <div class="lifecycle-heading">
+      <p class="eyebrow">
+        {{ isChinese ? '从播放，到交付' : 'BEYOND THE PLAY BUTTON' }}
+      </p><h2 id="problem-title">
+        {{ isChinese ? '播放很简单。\n让体验可靠，需要更多。' : 'Playing is the easy part.\nEverything around it adds up.' }}
+      </h2><p>{{ isChinese ? 'gaudio 接住播放背后的复杂度，让你专注于用户听到的体验。' : 'gaudio handles the moving parts, so you can focus on the experience people hear.' }}</p>
+    </div>
+    <div class="lifecycle-problem__grid">
+      <article v-for="challenge in challenges" :key="challenge.title">
+        <component :is="challenge.icon" :size="22" stroke-width="1.5" aria-hidden="true" /><h3>{{ challenge.title }}</h3><p>{{ challenge.body }}</p>
+      </article>
+    </div>
   </section>
 </template>
 
