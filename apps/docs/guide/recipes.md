@@ -380,6 +380,8 @@ Register listeners before `load()` when you need the complete lifecycle for a so
 
 ## Canvas spectrum visualizer
 
+The workspace build reuses the supplied `target`. GAudio 0.4.0 reads only `binCount` and allocates an array on each frame.
+
 ```ts
 import { AudioPlayer } from 'gaudio'
 
@@ -394,6 +396,7 @@ await player.load()
 
 const canvas = document.querySelector<HTMLCanvasElement>('#spectrum')
 const context = canvas?.getContext('2d')
+const spectrumOptions = { binCount: 48, target: new Uint8Array(48) }
 
 function paintSpectrum() {
   if (!canvas || !context) {
@@ -401,7 +404,7 @@ function paintSpectrum() {
   }
 
   const analyzer = player.getAnalyzer()
-  const frequency = analyzer?.getFrequencyData({ binCount: 48 })
+  const frequency = analyzer?.getFrequencyData(spectrumOptions)
 
   context.clearRect(0, 0, canvas.width, canvas.height)
 

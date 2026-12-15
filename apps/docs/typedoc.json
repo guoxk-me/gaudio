@@ -2,6 +2,7 @@
   "$schema": "https://typedoc.org/schema.json",
   "entryPoints": [
     "../../packages/gaudio/src/index.ts",
+    "../../packages/gaudio/src/lite.ts",
     "../../packages/gaudio/src/adapters/hls/index.ts",
     "../../packages/gaudio/src/adapters/dash/index.ts"
   ],

@@ -4,7 +4,7 @@ This page collects the configuration surface in one place. Use it as a checklist
 
 ## Install only what you use
 
-The commands below target npm's `next` dist-tag. Before the first registry release is visible, clone this repository and use its `gaudio` workspace package instead.
+The commands below install the version tagged `next` on npm. Check it with `npm view gaudio dist-tags`. For features newer than that version, use the repository’s `gaudio` workspace build.
 
 ```bash
 pnpm add gaudio@next

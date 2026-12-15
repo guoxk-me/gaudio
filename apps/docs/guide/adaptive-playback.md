@@ -4,7 +4,7 @@ GAudio keeps adaptive streaming optional. Importing the root `gaudio` entry neve
 
 ## Install
 
-The commands below target npm's `next` dist-tag. Before the first registry release is visible, clone this repository and use its `gaudio` workspace package instead.
+The commands below install the version tagged `next` on npm. Check it with `npm view gaudio dist-tags`. For features newer than that version, use the repository’s `gaudio` workspace build.
 
 Install only the protocol dependency you use:
 

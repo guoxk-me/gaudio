@@ -67,8 +67,11 @@ Make the migration as a reviewed workflow change. Remove the explicit `NPM_TOKEN
    pnpm run build
    pnpm exec playwright install chromium firefox webkit
    pnpm run e2e
+   pnpm run benchmark
    pnpm --filter gaudio run pack:dry-run
    ```
+
+The release workflow checks the [package and playback budgets](CONTRIBUTING.md#package-and-playback-budgets) on the same tarball it passes to the publish job. Review the job summary before approving publication.
 
 The package defaults to the `next` dist-tag. Keep `next` for pre-release distribution. Choose `latest` only when the version is intentionally the default install for users; the workflow rejects a SemVer pre-release version published as `latest`.
 
@@ -87,7 +90,7 @@ The dry run accepts either a first `## [Unreleased]` section or a finalized firs
 
 Package-consumer verification deliberately separates Node.js packaging guarantees from browser playback:
 
-- On Node.js 24, a clean consumer installs the tarball with `hls.js`, `dashjs`, TypeScript 5.8.3, and the current project compiler. It verifies that both optional peers resolve, imports the `gaudio`, `gaudio/hls`, and `gaudio/dash` ESM and CommonJS entry points, and compiles external `.mts` and `.cts` consumers against the published declarations. TypeScript 5.8 is the supported compiler floor.
+- On Node.js 24, a clean consumer installs the tarball with `hls.js`, `dashjs`, TypeScript 5.8.3, and the current project compiler. It verifies that both optional peers resolve, imports the `gaudio`, `gaudio/lite`, `gaudio/hls`, and `gaudio/dash` ESM and CommonJS entry points, and compiles external `.mts` and `.cts` consumers against the published declarations. TypeScript 5.8 is the supported compiler floor.
 - On Node.js 18, a clean consumer installs the same tarball without optional peers. It verifies the ESM and CommonJS entry points and the stable `ADAPTER_UNAVAILABLE` errors produced when lazy HLS or DASH loading cannot find its peer. Node.js 18 is EOL; this is only a packed-artifact/SSR compatibility floor and is not a recommendation for new secure deployments.
 - Node.js checks do not emulate a DASH-capable browser or initialize vendor playback engines. Real HLS and DASH playback, including vendor runtime creation, remains covered by the Chromium, Firefox, and WebKit E2E suite.
 

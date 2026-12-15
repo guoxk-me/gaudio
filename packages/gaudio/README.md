@@ -6,7 +6,7 @@ GAudio is currently pre-release. Use the documented API directly, but expect int
 
 ## Install
 
-The commands below target npm's `next` dist-tag. Before the first registry release is visible, clone this repository and use its `gaudio` workspace package instead.
+The commands below install the version tagged `next` on npm. Check it with `npm view gaudio dist-tags`. For features newer than that version, use the repository’s `gaudio` workspace build.
 
 ```bash
 pnpm add gaudio@next
@@ -24,14 +24,33 @@ pnpm add gaudio@next dashjs
 | Import | Contents |
 | --- | --- |
 | `gaudio` | `AudioPlayer`, `HttpAudioSource`, `BlobAudioSource`, `AudioAnalyzer`, `EventEmitter`, core types, adaptive event types, `AdaptiveContentType`, `AdaptivePlaybackPreset` |
+| `gaudio/lite` | `LiteAudioPlayer` for a single browser-supported source |
 | `gaudio/hls` | `createHlsAdapter`, HLS adapter types, `HlsConfig` |
 | `gaudio/dash` | `createDashAdapter`, `DashSettingsChanges`, DASH adapter types, dash.js type re-exports |
 
 The root entry does not import `hls.js` or `dashjs`.
 
+## Lightweight playback
+
+For a single browser-supported file, create the player on the client, load a URL and start playback from a user gesture.
+
+```ts
+import { LiteAudioPlayer } from 'gaudio/lite'
+
+const player = new LiteAudioPlayer()
+await player.load('/audio/preview.mp3')
+
+const button = document.createElement('button')
+button.textContent = 'Play'
+button.onclick = () => player.play().catch(console.error)
+document.body.append(button)
+```
+
+Call `await player.dispose()` on teardown. Use the root `AudioPlayer` for playlists, Media Session or HLS and DASH adapters.
+
 ## Compatibility
 
-- The built `gaudio` core and `gaudio/hls` entry points support Node.js 18 or newer for SSR imports and package-consumer tooling. Browser playback APIs still require a browser and should be created after client mount.
+- The built `gaudio`, `gaudio/lite` and `gaudio/hls` entry points support Node.js 18 or newer for SSR imports and package-consumer tooling. Browser playback APIs still require a browser and should be created after client mount.
 - `dashjs@5` itself requires Node.js 20 or newer when evaluated in Node.js. This does not change DASH playback support in compatible browsers.
 - Published declarations support TypeScript 5.8 or newer and are verified with TypeScript 5.8.3 plus the current project compiler.
 - `hls.js >=1.6.16 <1.7.0` and `dashjs ^5.2.0` remain optional peers. Install only the peer used by the corresponding subpath import. `hls.js` 1.7 is excluded because its published declarations do not pass the supported TypeScript consumer matrix.
@@ -349,6 +368,19 @@ await player.load()
 const analyzer = player.getAnalyzer()
 const frequency = analyzer?.getFrequencyData({ binCount: 64 })
 const waveform = analyzer?.getWaveformData({ sampleCount: 128 })
+```
+
+For animation loops, allocate the destinations once and reuse them on each frame. Each method writes into and returns the supplied array. Its length overrides the count option, and bytes beyond the available samples are zeroed. Omit `target` to keep independent snapshots.
+
+```ts
+const spectrumOptions = { target: new Uint8Array(64) }
+const waveformOptions = { target: new Uint8Array(128) }
+
+function readFrame() {
+  const analyzer = player.getAnalyzer()
+  analyzer?.getFrequencyData(spectrumOptions)
+  analyzer?.getWaveformData(waveformOptions)
+}
 ```
 
 Custom engines can expose `createAnalyzer`, or applications can pass `analyzer.createAnalyzer` to connect their own Web Audio graph.

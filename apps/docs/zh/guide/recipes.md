@@ -380,6 +380,8 @@ function disposeAudioTelemetry() {
 
 ## Canvas 频谱可视化
 
+当前工作区支持用 `target` 复用采样数组。`gaudio@0.4.0` 只读取 `binCount`，每帧会新建一个数组。
+
 ```ts
 import { AudioPlayer } from 'gaudio'
 
@@ -394,6 +396,7 @@ await player.load()
 
 const canvas = document.querySelector<HTMLCanvasElement>('#spectrum')
 const context = canvas?.getContext('2d')
+const spectrumOptions = { binCount: 48, target: new Uint8Array(48) }
 
 function paintSpectrum() {
   if (!canvas || !context) {
@@ -401,7 +404,7 @@ function paintSpectrum() {
   }
 
   const analyzer = player.getAnalyzer()
-  const frequency = analyzer?.getFrequencyData({ binCount: 48 })
+  const frequency = analyzer?.getFrequencyData(spectrumOptions)
 
   context.clearRect(0, 0, canvas.width, canvas.height)
 

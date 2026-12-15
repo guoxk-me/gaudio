@@ -58,9 +58,9 @@ export class AudioPlayer {
   private readonly events = new EventEmitter<AudioPlayerEvents>()
   private readonly engine: AudioEngine
   private readonly removeEngineListeners: Array<() => void> = []
-  private readonly analyzerOptions?: AudioPlayerAnalyzerOptions
+  private analyzerOptions?: AudioPlayerAnalyzerOptions
   private readonly sourceLoadOptions?: AudioEngineLoadOptions
-  private readonly mediaSession?: BrowserMediaSession
+  private mediaSession?: BrowserMediaSession
   private analyzer?: AudioAnalyzer
   private mediaSessionMetadata?: AudioMediaSessionMetadata
   private source?: AudioSource
@@ -82,7 +82,6 @@ export class AudioPlayer {
   private hasLoadedSource = false
   private isDisposed = false
   private hasPendingEngineDisposal = false
-  private hasPendingMediaSessionDisposal = false
   private activeDisposal: Promise<void> | undefined
   private terminalErrorGeneration = 0
   private errorPublicationSequence = 0
@@ -1735,7 +1734,8 @@ export class AudioPlayer {
       this.activeLoadRequestId = undefined
       this.activeLoadError = undefined
       this.activeLoad = undefined
-      this.hasPendingMediaSessionDisposal = !!this.mediaSession
+      // AI modified: disposed players never create another analyzer, so release caller-owned factories.
+      this.analyzerOptions = undefined
       this.hasPendingEngineDisposal = true
     }
 
@@ -1754,10 +1754,11 @@ export class AudioPlayer {
         disposalErrors.push(error)
       }
     }
-    if (this.hasPendingMediaSessionDisposal) {
+    if (this.mediaSession) {
       try {
-        this.mediaSession?.dispose()
-        this.hasPendingMediaSessionDisposal = false
+        // AI modified: retain session callbacks only while disposal needs a retry.
+        this.mediaSession.dispose()
+        this.mediaSession = undefined
       }
       catch (error) {
         disposalErrors.push(error)

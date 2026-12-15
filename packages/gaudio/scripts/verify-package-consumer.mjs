@@ -5,14 +5,19 @@ import { env, versions } from 'node:process'
 
 const shouldHaveOptionalPeers = env.GAUDIO_EXPECT_OPTIONAL_PEERS === 'true'
 const esmRoot = await import('gaudio')
+const esmLite = await import('gaudio/lite')
 const esmDash = await import('gaudio/dash')
 const esmHls = await import('gaudio/hls')
 const require = createRequire(import.meta.url)
 const cjsRoot = require('gaudio')
 const cjsDash = require('gaudio/dash')
 const cjsHls = require('gaudio/hls')
+const cjsLite = require('gaudio/lite')
 
 assert.equal(typeof esmRoot.AudioPlayer, 'function')
+// AI modified: both lite exports must share the native engine and import without browser globals.
+assert.ok(esmLite.LiteAudioPlayer.prototype instanceof esmRoot.MediaElementAudioEngine)
+assert.ok(cjsLite.LiteAudioPlayer.prototype instanceof cjsRoot.MediaElementAudioEngine)
 assert.equal(typeof esmHls.createHlsAdapter, 'function')
 assert.equal(typeof esmDash.createDashAdapter, 'function')
 assert.equal(typeof cjsRoot.AudioPlayer, 'function')

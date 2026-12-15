@@ -4,14 +4,18 @@ import { GAudioError } from '../errors/errors'
 
 /** Configures frequency-domain samples returned by {@link AudioAnalyzer.getFrequencyData}. */
 export interface FrequencyDataOptions {
-  /** Number of frequency bins to return. Defaults to the analyzer node's `frequencyBinCount`. */
+  /** Number of bins to allocate without a target. Defaults to the node's `frequencyBinCount`. */
   binCount?: number
+  /** Reusable destination. Its length overrides `binCount`. Bytes beyond the available bins are zeroed. */
+  target?: Uint8Array<ArrayBuffer>
 }
 
 /** Configures time-domain samples returned by {@link AudioAnalyzer.getWaveformData}. */
 export interface WaveformDataOptions {
-  /** Number of waveform samples to return. Defaults to the analyzer node's `fftSize`. */
+  /** Number of samples to allocate without a target. Defaults to the node's `fftSize`. */
   sampleCount?: number
+  /** Reusable destination. Its length overrides `sampleCount`. Bytes beyond the available samples are zeroed. */
+  target?: Uint8Array<ArrayBuffer>
 }
 
 /** Configures an {@link AudioAnalyzer} created by a player or engine. */
@@ -66,26 +70,34 @@ export class AudioAnalyzer {
   /**
    * Reads the current frequency spectrum as unsigned byte magnitudes.
    *
-   * @param options Controls the number of returned frequency bins.
-   * @returns A new byte array containing values from `0` to `255`.
+   * @param options Selects a destination or the number of frequency bins to allocate.
+   * @returns The supplied target or a fresh array of byte magnitudes.
    */
-  getFrequencyData(options: FrequencyDataOptions = {}): Uint8Array {
-    const dataLength = options.binCount ?? this.analyserNode.frequencyBinCount
-    const frequencyData = new Uint8Array(dataLength)
+  getFrequencyData(options: FrequencyDataOptions = {}): Uint8Array<ArrayBuffer> {
+    const target = options.target
+    const frequencyData = target ?? new Uint8Array(options.binCount ?? this.analyserNode.frequencyBinCount)
     this.analyserNode.getByteFrequencyData(frequencyData)
+    // AI modified: Web Audio leaves excess bytes untouched when a buffer outlives a larger FFT.
+    if (target && target.length > this.analyserNode.frequencyBinCount) {
+      target.fill(0, this.analyserNode.frequencyBinCount)
+    }
     return frequencyData
   }
 
   /**
    * Reads the current time-domain waveform as unsigned byte samples.
    *
-   * @param options Controls the number of returned waveform samples.
-   * @returns A new byte array centered around `128`.
+   * @param options Selects a destination or the number of waveform samples to allocate.
+   * @returns The supplied target or a fresh array of samples centered around `128`.
    */
-  getWaveformData(options: WaveformDataOptions = {}): Uint8Array {
-    const dataLength = options.sampleCount ?? this.analyserNode.fftSize
-    const waveformData = new Uint8Array(dataLength)
+  getWaveformData(options: WaveformDataOptions = {}): Uint8Array<ArrayBuffer> {
+    const target = options.target
+    const waveformData = target ?? new Uint8Array(options.sampleCount ?? this.analyserNode.fftSize)
     this.analyserNode.getByteTimeDomainData(waveformData)
+    // AI modified: match the zero-filled tail of a fresh array when reusing an oversized target.
+    if (target && target.length > this.analyserNode.fftSize) {
+      target.fill(0, this.analyserNode.fftSize)
+    }
     return waveformData
   }
 

@@ -4,7 +4,7 @@
 
 ## 只安装实际使用的能力
 
-以下命令使用 npm registry 的 `next` dist-tag。在首次 registry release 可见之前，请 clone 本仓库并使用其中的 `gaudio` workspace package。
+以下命令安装 npm 上标记为 `next` 的版本。可用 `npm view gaudio dist-tags` 核对版本。如需尚未发布的功能，请使用本仓库的 `gaudio` 工作区构建产物。
 
 ```bash
 pnpm add gaudio@next

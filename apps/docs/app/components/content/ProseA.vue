@@ -14,7 +14,7 @@ const resolvedHref = computed(() => {
 
   // AI modified: TypeDoc Markdown links become clean Nuxt routes while retaining query strings and fragments.
   // AI modified: TypeDoc module indexes resolve from directories while declaration and guide routes resolve as files.
-  const isApiIndex = /^(?:\/zh)?\/api(?:\/(?:core|adapters\/(?:dash|hls)))?$/.test(route.path)
+  const isApiIndex = /^(?:\/zh)?\/api(?:\/(?:core|lite|adapters\/(?:dash|hls)))?$/.test(route.path)
   const relativeLinkBase = isApiIndex ? `${route.path.replace(/\/$/, '')}/` : route.path
   const resolvedUrl = new URL(href, `https://gaudio.local${relativeLinkBase}`)
   resolvedUrl.pathname = resolvedUrl.pathname

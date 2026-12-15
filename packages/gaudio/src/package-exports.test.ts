@@ -2,10 +2,35 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { AdaptivePlaybackPreset } from './index'
+import { FakeAudioElement } from './test-support/fake-media'
 
 const projectRoot = resolve(import.meta.dirname, '..')
 
 describe('package exports', () => {
+  it('loads URLs and closes replaced sources through the SSR-safe lite entry', async () => {
+    const { LiteAudioPlayer } = await import('./lite')
+    const audio = new FakeAudioElement()
+    audio.load = () => audio.dispatchEvent(new Event('loadedmetadata'))
+    const player = new LiteAudioPlayer(audio as unknown as HTMLAudioElement)
+    const closed: string[] = []
+    const firstUrl = 'https://example.com/first.mp3'
+    const nextUrl = 'https://example.com/next.mp3'
+    // AI modified: URL convenience must preserve ownership of caller-provided sources.
+    await player.load({
+      kind: 'url',
+      open: async () => ({ url: firstUrl }),
+      close: async () => { closed.push(firstUrl) },
+    })
+    expect(audio.src).toBe(firstUrl)
+    await player.load(nextUrl, { crossOrigin: 'anonymous' })
+    expect(closed).toEqual([firstUrl])
+    expect(audio.src).toBe(nextUrl)
+    expect(audio.crossOrigin).toBe('anonymous')
+    await player.dispose()
+    expect(audio.src).toBe('')
+    await expect(player.load(firstUrl)).rejects.toMatchObject({ code: 'ENGINE_ERROR' })
+  })
+
   it('exports adaptive playback presets from the root entry', () => {
     expect(AdaptivePlaybackPreset).toEqual({
       FastStart: 'fast-start',

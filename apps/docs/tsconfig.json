@@ -7,5 +7,7 @@
     // AI modified: preserve the repository's existing strictness level while adopting Nuxt's generated project.
     "noUncheckedIndexedAccess": false,
     "noEmit": true
-  }
+  },
+  // AI modified: include the standalone Node benchmark alongside Nuxt's generated app inputs.
+  "files": ["scripts/benchmark-package.ts"]
 }

@@ -696,7 +696,9 @@ describe('documentation application', () => {
     expect(homeBoundaries).toContain('GAudio is a playback library')
     expect(miniPlayerState).toContain('analyzer: {')
     expect(miniPlayerState).toContain('fftSize: 2048')
-    expect(miniPlayerState).toContain('getFrequencyData({ binCount: 64 })')
+    // AI modified: repeated frame reads must reuse the dedicated buffer, never the silence fallback.
+    expect(miniPlayerState).toContain('const spectrumOptions = { target: new Uint8Array(silentSpectrum.length) }')
+    expect(miniPlayerState).toContain('getFrequencyData(spectrumOptions) ?? silentSpectrum')
     expect(homeHero).toContain('class="sonic-hero"')
     expect(mainStyles).toContain('--home-wireframe-max: 1200px')
     expect(mainStyles).toContain('.home-showcase-player__waveform')
@@ -780,11 +782,11 @@ describe('documentation application', () => {
       readFile(resolve(docsRoot, '../../README.md'), 'utf8'),
     ])
 
-    // AI modified: installation guidance must remain usable before the first registry release exists.
-    expect(englishGuide).toContain('Before the first registry release is visible')
-    expect(chineseGuide).toContain('在首次 registry release 可见之前')
-    expect(readme).toContain('Before the first registry release is visible')
-    expect(rootReadme).toContain('Before the first registry release is visible')
+    // AI modified: workspace docs can describe features ahead of the published next tag.
+    for (const guide of [englishGuide, chineseGuide, readme, rootReadme]) {
+      expect(guide).toContain('npm view gaudio dist-tags')
+      expect(guide).toContain('gaudio/lite')
+    }
     // AI modified: installation snippets cannot resolve to the incompatible hls.js 1.7 declaration release.
     for (const installationGuide of [englishGuide, chineseGuide, readme]) {
       expect(installationGuide).toContain('hls.js@~1.6.16')
@@ -929,6 +931,12 @@ describe('documentation application', () => {
   // AI modified: cold TypeScript program creation can exceed Vitest's default timeout on loaded CI runners.
   it('type-checks self-contained public API documentation examples', async () => {
     const semanticExamples: SemanticDocumentationExample[] = [
+      // AI modified: check the independent lite import against the package declarations.
+      {
+        documentationPath: 'guide/getting-started.md',
+        heading: 'Lightweight playback',
+        virtualFileName: '.semantic-lite-player.ts',
+      },
       {
         documentationPath: '../../README.md',
         heading: 'Quick Start',
