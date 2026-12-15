@@ -7,8 +7,13 @@ This page lists the public API users can import and the types they commonly need
 | Import | Use it for |
 | --- | --- |
 | `gaudio` | Core player, sources, analysis, events, errors, engine contracts, shared adaptive event types. |
+| `gaudio/lite` | `LiteAudioPlayer` for a single browser-supported source |
 | `gaudio/hls` | HLS adapter factory and HLS-specific configuration types. Requires `hls.js`. |
 | `gaudio/dash` | DASH adapter factory and DASH-specific configuration types. Requires `dashjs`. |
+
+## LiteAudioPlayer
+
+[`LiteAudioPlayer`](/api/lite/classes/LiteAudioPlayer) extends `MediaElementAudioEngine` and accepts an optional `HTMLAudioElement`. Call `load(urlOrSource, options?)` with a URL string or an `AudioSource`, then `play()` once metadata is ready. Set `crossOrigin` in the second argument. Lite exposes native engine events and omits `statechange`, playlists, Media Session and adaptive routing.
 
 ## AudioPlayer
 
@@ -235,9 +240,11 @@ const analyzer = new AudioAnalyzer(audioContext, sourceNode, fftSize)
 | API | Returns | Notes |
 | --- | --- | --- |
 | `connect(destinationNode)` | `void` | Connects analyzer output to another Web Audio node. |
-| `getFrequencyData(options?)` | `Uint8Array` | Reads byte frequency magnitudes. `FrequencyDataOptions.binCount` limits returned bins. |
-| `getWaveformData(options?)` | `Uint8Array` | Reads byte time-domain waveform data. `WaveformDataOptions.sampleCount` limits returned samples. |
+| `getFrequencyData(options?)` | `Uint8Array` | Reads byte frequency magnitudes. `FrequencyDataOptions.binCount` sets the size without a target. |
+| `getWaveformData(options?)` | `Uint8Array` | Reads byte time-domain waveform data. `WaveformDataOptions.sampleCount` sets the size without a target. |
 | `dispose()` | `void` | Disconnects the source input and analyzer output destinations. |
+
+Both methods accept an optional `target` in the workspace build. GAudio 0.4.0 does not support this option. Pass an `ArrayBuffer`-backed `Uint8Array` to fill and return that same array. Its length takes precedence over `binCount` or `sampleCount`. Bytes beyond the available bins or samples are zeroed. Omit `target` to get an independent snapshot on every call.
 
 ## Sources
 

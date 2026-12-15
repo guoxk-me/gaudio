@@ -9,6 +9,7 @@ import type { HlsAdapterOptions } from 'gaudio/hls'
 import { AudioPlayer, BlobAudioSource, MediaElementAudioEngine } from 'gaudio'
 import { createDashAdapter } from 'gaudio/dash'
 import { createHlsAdapter } from 'gaudio/hls'
+import { LiteAudioPlayer } from 'gaudio/lite'
 
 const source: AudioSourceDescription = {
   protocol: 'media',
@@ -80,4 +81,16 @@ const engineLoadOptions: AudioEngineLoadOptions = { crossOrigin: 'anonymous' }
 void browserCapabilities
 if (false) {
   void new MediaElementAudioEngine().load(blobSource, engineLoadOptions)
+  // AI modified: the lite entry accepts URLs and preserves the full native source contract.
+  const lite = new LiteAudioPlayer()
+  const loading: Promise<void> = lite.load(source.url, engineLoadOptions)
+  void loading
+  void lite.load(blobSource)
+  void lite.dispose()
+  // AI modified: an allocated result can become the next read's target in either module format.
+  const analyzer = lite.createAnalyzer()
+  const frequency = analyzer.getFrequencyData({ binCount: 64 })
+  const waveform = analyzer.getWaveformData({ sampleCount: 128 })
+  analyzer.getFrequencyData({ target: frequency })
+  analyzer.getWaveformData({ target: waveform })
 }

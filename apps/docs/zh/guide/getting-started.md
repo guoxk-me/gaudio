@@ -4,7 +4,7 @@ GAudio 目前处于预发布阶段。公共 API 已有类型与文档，但首�
 
 ## 安装
 
-以下命令使用 npm registry 的 `next` dist-tag。在首次 registry release 可见之前，请 clone 本仓库并使用其中的 `gaudio` workspace package。
+以下命令安装 npm 上标记为 `next` 的版本。可用 `npm view gaudio dist-tags` 核对版本。如需尚未发布的功能，请使用本仓库的 `gaudio` 工作区构建产物。
 
 普通浏览器音频只需要安装核心包：
 
@@ -24,6 +24,7 @@ pnpm add gaudio@next dashjs
 | Import | 包含内容 | Vendor 依赖 |
 | --- | --- | --- |
 | `gaudio` | `AudioPlayer`、`HttpAudioSource`、`AudioAnalyzer`、`EventEmitter`、核心类型、自适应事件类型、`AdaptivePlaybackPreset` | 无 |
+| `gaudio/lite` | 使用浏览器原生播放的 `LiteAudioPlayer` | 无 |
 | `gaudio/hls` | `createHlsAdapter`、HLS adapter 类型、`HlsConfig` re-export | `hls.js` |
 | `gaudio/dash` | `createDashAdapter`、DASH adapter 类型、dash.js 类型 re-export | `dashjs` |
 
@@ -31,7 +32,7 @@ pnpm add gaudio@next dashjs
 
 ## 兼容性
 
-构建后的核心入口与 HLS 入口可由 Node.js 18 或更高版本 import；`dashjs@5` 在 Node.js 中执行时要求 Node.js 20 或更高版本。浏览器播放仍依赖 DOM media API，因此 SSR 应用应在客户端 mount 后再创建 player 和 adapter。发布的声明文件支持 TypeScript 5.8 或更高版本，并同时使用 TypeScript 5.8.3 与项目当前编译器验证。
+构建后的核心入口、轻量入口与 HLS 入口可由 Node.js 18 或更高版本 import；`dashjs@5` 在 Node.js 中执行时要求 Node.js 20 或更高版本。浏览器播放仍依赖 DOM media API，因此 SSR 应用应在客户端 mount 后再创建 player 和 adapter。发布的声明文件支持 TypeScript 5.8 或更高版本，并同时使用 TypeScript 5.8.3 与项目当前编译器验证。
 
 GAudio 当前支持 `hls.js >=1.6.16 <1.7.0`。1.7 版本已排除，因为其发布的声明文件无法通过本项目支持的 TypeScript 消费者矩阵。
 
@@ -40,6 +41,26 @@ GAudio 当前支持 `hls.js >=1.6.16 <1.7.0`。1.7 版本已排除，因为其�
 使用 `gaudio/dash` 的 TypeScript 项目必须选择 `node16`、`nodenext` 或 `bundler` 模块解析；旧式 `node10` 解析无法解析 dash.js 的传递类型包。
 
 Node.js 18 与 20 已停止维护；这里的版本号仅表示产物兼容下限，不是部署建议。SSR 部署与工具链应使用仍受维护的版本；GAudio 的开发和发布基线是 Node.js 24 LTS。
+
+## 轻量播放
+
+已发布的 `gaudio@0.4.0` 不包含此入口。请使用工作区构建产物，或选择已导出 `gaudio/lite` 的版本。
+
+播放单个浏览器支持的音频文件时，可使用 `gaudio/lite`。在客户端创建实例，先加载 URL，再从用户操作中启动播放。
+
+```ts
+import { LiteAudioPlayer } from 'gaudio/lite'
+
+const player = new LiteAudioPlayer()
+await player.load('/audio/preview.mp3')
+
+const button = document.createElement('button')
+button.textContent = '播放'
+button.onclick = () => player.play().catch(console.error)
+document.body.append(button)
+```
+
+页面卸载时调用 `await player.dispose()`。需要播放列表、Media Session、HLS 或 DASH 适配器时，使用根入口的 `AudioPlayer`。
 
 ## 创建播放器
 

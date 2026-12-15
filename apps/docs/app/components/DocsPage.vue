@@ -28,7 +28,7 @@ useDocumentationHead({
     <div class="docs-overview__hero">
       <div>
         <p class="eyebrow">
-          DOCUMENTATION / v{{ runtimeConfig.public.docsVersion }} NEXT
+          DOCUMENTATION / v{{ runtimeConfig.public.docsVersion }}
         </p>
         <h1>{{ isChinese ? '从第一行代码，到可观测的播放体验' : 'From the first line of code to observable playback' }}</h1>
         <p class="docs-overview__intro">
@@ -37,7 +37,7 @@ useDocumentationHead({
       </div>
       <aside class="docs-version-card">
         <span>{{ isChinese ? '当前文档版本' : 'Current documentation' }}</span>
-        <strong>v{{ runtimeConfig.public.docsVersion }} · next</strong>
+        <strong>v{{ runtimeConfig.public.docsVersion }}</strong>
       </aside>
     </div>
     <button class="docs-overview__search" type="button" @click="openSearch">
@@ -65,8 +65,8 @@ useDocumentationHead({
         <p class="eyebrow">
           RELEASE CHANNEL
         </p>
-        <h2>v{{ runtimeConfig.public.docsVersion }} · npm next</h2>
-        <p>{{ isChinese ? '当前文档与 npm next 标签同步。升级前请阅读变更记录，并确认 TypeScript 与浏览器能力矩阵。' : 'These edge docs track npm next. Review the changelog and compatibility matrix before upgrading.' }}</p>
+        <h2>gaudio@next</h2>
+        <p>{{ isChinese ? '工作区文档可能包含尚未发布的功能。升级前请核对 npm 上的版本和变更记录。' : 'These docs may include unreleased features. Check the version on npm and review the changelog before upgrading.' }}</p>
         <dl>
           <div><dt>TypeScript</dt><dd>5.8+</dd></div>
           <div><dt>Node.js</dt><dd>24 LTS</dd></div>

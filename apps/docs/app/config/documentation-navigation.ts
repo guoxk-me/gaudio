@@ -25,6 +25,7 @@ const guideHeadings: Record<string, readonly [english: string, chinese: string][
     ['install', '安装'],
     ['import-paths', '导入入口'],
     ['compatibility', '兼容性'],
+    ['lightweight-playback', '轻量播放'],
     ['create-a-player', '创建播放器'],
     ['constructor-options', '构造参数'],
     ['playback-controls', '播放控制'],
@@ -88,6 +89,7 @@ const guideHeadings: Record<string, readonly [english: string, chinese: string][
   '/guide/api-reference': [
     ['api-reference', 'api-参考'],
     ['entry-points', '导入入口'],
+    ['liteaudioplayer', 'liteaudioplayer'],
     ['audioplayer', 'audioplayer'],
     ['audioplayeroptions', 'audioplayeroptions'],
     ['audioanalyzer', 'audioanalyzer'],

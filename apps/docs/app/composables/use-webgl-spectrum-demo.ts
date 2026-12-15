@@ -2,6 +2,7 @@ import type { PlaybackState } from 'gaudio'
 import { AudioPlayer } from 'gaudio'
 import { computed, onMounted, onUnmounted, readonly, shallowRef } from 'vue'
 
+const fftSize = 2048
 const spectrumBandCount = 64
 const spectrumReadIntervalMs = 1000 / 30
 
@@ -32,6 +33,8 @@ export function useWebglSpectrumDemo() {
 
   let player: AudioPlayer | undefined
   let removePlayerListeners: Array<() => void> = []
+  // AI modified: group all FFT bins into display bands without allocating a new input each frame.
+  const spectrumOptions = { target: new Uint8Array(fftSize / 2) }
   let lastSpectrumRead = 0
   let spectrumCache: Uint8Array | undefined
 
@@ -52,7 +55,7 @@ export function useWebglSpectrumDemo() {
     // AI modified: the comparison demo consumes only the public analyzer contract used by documentation readers.
     player = new AudioPlayer({
       source: `${publicAssetBase}audio/mp3/aurora-loop.mp3`,
-      analyzer: { fftSize: 2048 },
+      analyzer: { fftSize },
       preload: 'metadata',
       autoplay: false,
       loop: true,
@@ -149,7 +152,7 @@ export function useWebglSpectrumDemo() {
       return spectrumCache
     }
 
-    const frequencySamples = player.getAnalyzer()?.getFrequencyData()
+    const frequencySamples = player.getAnalyzer()?.getFrequencyData(spectrumOptions)
 
     if (!frequencySamples) {
       return undefined

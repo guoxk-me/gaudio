@@ -83,6 +83,11 @@ test.beforeAll(async () => {
         return
       }
       response.writeHead(200, { 'Content-Type': 'text/html' })
+      // AI modified: the lite fixture must start without importing the full player.
+      if (requestedUrl.pathname === '/lite') {
+        response.end('<!doctype html><button>Play audio</button>')
+        return
+      }
       response.end(`<!doctype html><title>Media request policy</title>
         <button id="play">Play audio</button><pre id="evidence">Pending</pre>
         <script type="module">
@@ -134,6 +139,33 @@ test.afterAll(async () => {
   })))
 })
 
+test('Web Audio reuses the two supplied sampling buffers across frames', async ({ page }) => {
+  await page.goto(browserOrigin)
+  const sampling = await page.evaluate(async (entry) => {
+    const { AudioAnalyzer }: typeof import('../src/index') = await import(entry)
+    // AI modified: use the public AudioContext contract and close the graph even if a read fails.
+    const context = new AudioContext()
+    const analyzer = new AudioAnalyzer(context, context.createGain())
+    try {
+      const frequency = { target: new Uint8Array(1024) }
+      const waveform = { target: new Uint8Array(2048) }
+      let reused = 0
+      for (let frame = 0; frame < 600; frame += 1) {
+        if (analyzer.getFrequencyData(frequency) === frequency.target)
+          reused += 1
+        if (analyzer.getWaveformData(waveform) === waveform.target)
+          reused += 1
+      }
+      return { reused, silence: waveform.target[0] }
+    }
+    finally {
+      analyzer.dispose()
+      await context.close()
+    }
+  }, '/dist/index.js')
+  expect(sampling).toEqual({ reused: 1200, silence: 128 })
+})
+
 for (const mode of ['anonymous', 'credentials', 'redirect'] as const) {
   test(`decoded cross-origin analysis stays audible with ${mode} requests`, async ({ page, context }) => {
     if (mode === 'credentials') {
@@ -161,6 +193,34 @@ for (const mode of ['anonymous', 'credentials', 'redirect'] as const) {
     }
   })
 }
+
+test('lite plays a cross-origin URL without loading the root player', async ({ page }) => {
+  const scripts: string[] = []
+  page.on('request', (request) => {
+    if (request.resourceType() === 'script')
+      scripts.push(new URL(request.url()).pathname)
+  })
+  await page.goto(`${browserOrigin}/lite`)
+  await page.evaluate(async ({ entry, url }) => {
+    const { LiteAudioPlayer }: typeof import('../src/lite') = await import(entry)
+    const player = new LiteAudioPlayer()
+    await player.load(url, { crossOrigin: 'anonymous' })
+    const button = document.querySelector('button')
+    if (!button)
+      throw new Error('Missing playback control')
+    button.onclick = async () => {
+      await player.play()
+      button.textContent = 'Playing'
+      await player.dispose()
+      button.textContent = 'Disposed'
+    }
+  }, { entry: '/dist/lite.js', url: `${mediaOrigin}/audio.wav?mode=lite` })
+  await page.getByRole('button', { name: 'Play audio' }).click()
+  await expect(page.getByRole('button')).toHaveText('Disposed')
+  expect(scripts).toContain('/dist/lite.js')
+  expect(scripts).not.toContain('/dist/index.js')
+  expect(mediaRequests.find(request => request.scenario === 'lite')?.origin).toBe(browserOrigin)
+})
 
 test('plain playback still accepts cross-origin media without CORS response headers', async ({ page }) => {
   await page.goto(`${browserOrigin}/?mode=plain`)

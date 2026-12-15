@@ -49,6 +49,8 @@ interface ObservedNativeSeek {
   loadGeneration: number
 }
 
+type MediaListener = readonly [eventName: string, handler: EventListener]
+
 type AudioContextConstructor = typeof AudioContext
 
 interface WebAudioGlobal {
@@ -88,7 +90,7 @@ export class MediaElementAudioEngine implements AudioEngine {
   #hasRemovedMediaEventListeners = false
   #hasFinishedDisposal = false
   #activeDisposal?: Promise<void>
-  #pendingMediaEventListenerRemovals?: Array<() => void>
+  #pendingMediaEventListenerRemovals?: MediaListener[]
   // AI modified: a permanent guard prevents disposed engines from recreating browser resources.
   #isDisposed = false
 
@@ -346,7 +348,7 @@ export class MediaElementAudioEngine implements AudioEngine {
   /**
    * Starts or resumes playback.
    *
-   * @throws {@link GAudioError} With a stable code describing the browser playback rejection.
+   * @throws {@link core.GAudioError | GAudioError} With a stable code describing the browser playback rejection.
    */
   async play(): Promise<void> {
     this.#assertUsable()
@@ -828,8 +830,9 @@ export class MediaElementAudioEngine implements AudioEngine {
     this.#releaseFailedSourceSession(activeSourceSession, error, reject)
   }
 
-  #addMediaEventListeners(): void {
-    const listenerRegistrations: Array<readonly [string, EventListener]> = [
+  // AI modified: registration and teardown share the same handlers without allocating removal closures.
+  #mediaEventListeners(): MediaListener[] {
+    return [
       ['loadstart', this.#handleLoadStart],
       ['loadedmetadata', this.#handleLoadedMetadata],
       ['canplay', this.#handleCanPlay],
@@ -847,16 +850,20 @@ export class MediaElementAudioEngine implements AudioEngine {
       ['ended', this.#handleEnded],
       ['error', this.#handleError],
     ]
-    const completedRegistrations: Array<readonly [string, EventListener]> = []
+  }
+
+  #addMediaEventListeners(): void {
+    const listenerRegistrations = this.#mediaEventListeners()
+    let registeredCount = 0
     try {
       for (const [eventName, handler] of listenerRegistrations) {
         this.audioElement.addEventListener(eventName, handler)
-        completedRegistrations.push([eventName, handler])
+        registeredCount += 1
       }
     }
     catch (error) {
       // AI modified: constructor failure rolls back every browser listener registered before it.
-      for (const [eventName, handler] of completedRegistrations.reverse()) {
+      for (const [eventName, handler] of listenerRegistrations.slice(0, registeredCount).reverse()) {
         try {
           this.audioElement.removeEventListener(eventName, handler)
         }
@@ -872,37 +879,20 @@ export class MediaElementAudioEngine implements AudioEngine {
     if (this.#hasRemovedMediaEventListeners) {
       return
     }
-    const listenerRemovals = this.#pendingMediaEventListenerRemovals ?? [
-      () => this.audioElement.removeEventListener('loadstart', this.#handleLoadStart),
-      () => this.audioElement.removeEventListener('loadedmetadata', this.#handleLoadedMetadata),
-      () => this.audioElement.removeEventListener('canplay', this.#handleCanPlay),
-      () => this.audioElement.removeEventListener('play', this.#handlePlay),
-      () => this.audioElement.removeEventListener('playing', this.#handlePlaying),
-      () => this.audioElement.removeEventListener('pause', this.#handlePause),
-      () => this.audioElement.removeEventListener('waiting', this.#handleWaiting),
-      () => this.audioElement.removeEventListener('seeking', this.#handleSeeking),
-      () => this.audioElement.removeEventListener('seeked', this.#handleSeeked),
-      () => this.audioElement.removeEventListener('timeupdate', this.#handleTimeUpdate),
-      () => this.audioElement.removeEventListener('durationchange', this.#handleDurationChange),
-      () => this.audioElement.removeEventListener('progress', this.#handleProgress),
-      () => this.audioElement.removeEventListener('volumechange', this.#handleVolumeChange),
-      () => this.audioElement.removeEventListener('ratechange', this.#handleRateChange),
-      () => this.audioElement.removeEventListener('ended', this.#handleEnded),
-      () => this.audioElement.removeEventListener('error', this.#handleError),
-    ]
-    const failedListenerRemovals: Array<() => void> = []
+    const listenerRemovals = this.#pendingMediaEventListenerRemovals ?? this.#mediaEventListeners()
+    const failedListenerRemovals: MediaListener[] = []
     let firstRemovalError: unknown
     let hasRemovalError = false
-    for (const removeListener of listenerRemovals) {
+    for (const listener of listenerRemovals) {
       try {
-        removeListener()
+        this.audioElement.removeEventListener(...listener)
       }
       catch (error) {
         if (!hasRemovalError) {
           hasRemovalError = true
           firstRemovalError = error
         }
-        failedListenerRemovals.push(removeListener)
+        failedListenerRemovals.push(listener)
       }
     }
     if (hasRemovalError) {

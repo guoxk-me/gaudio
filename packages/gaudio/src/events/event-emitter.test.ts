@@ -87,6 +87,55 @@ describe('eventEmitter', () => {
     expect(states).toEqual(['first:playing', 'first:idle', 'second:idle'])
   })
 
+  it('keeps the current snapshot but refreshes nested and later dispatches', () => {
+    const emitter = new EventEmitter<TestEvents>()
+    const states: string[] = []
+    const second = (state: TestEvents['statechange']) => states.push(`second:${state}`)
+    const first = (state: TestEvents['statechange']) => {
+      states.push(`first:${state}`)
+      if (state === 'playing') {
+        emitter.off('statechange', second)
+        emitter.on('statechange', nextState => states.push(`third:${nextState}`))
+        emitter.emit('statechange', 'idle')
+      }
+    }
+    // AI modified: a duplicate first listener must stay unique when a second listener joins.
+    emitter.on('statechange', first)
+    emitter.on('statechange', first)
+    emitter.on('statechange', second)
+    emitter.emit('statechange', 'idle')
+    emitter.emit('statechange', 'playing')
+    emitter.emit('statechange', 'idle')
+    expect(states).toEqual([
+      'first:idle',
+      'second:idle',
+      'first:playing',
+      'first:idle',
+      'third:idle',
+      'second:playing',
+      'first:idle',
+      'third:idle',
+    ])
+  })
+
+  it('reports a single listener failure and permits replacement after removal', () => {
+    const emitter = new EventEmitter<TestEvents>()
+    const reportError = vi.fn()
+    vi.stubGlobal('reportError', reportError)
+    const failure = new Error('single listener')
+    const remove = emitter.on('ended', () => {
+      throw failure
+    })
+    const replacement = vi.fn()
+    emitter.off('ended', replacement)
+    emitter.emit('ended', undefined)
+    remove()
+    emitter.on('ended', replacement)
+    emitter.emit('ended', undefined)
+    expect(reportError).toHaveBeenCalledExactlyOnceWith(failure)
+    expect(replacement).toHaveBeenCalledOnce()
+  })
+
   it('clears handlers for one event without removing other events', () => {
     const emitter = new EventEmitter<TestEvents>()
     const states: string[] = []

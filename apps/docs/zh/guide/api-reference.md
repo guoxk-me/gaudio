@@ -7,8 +7,13 @@
 | Import | 用途 |
 | --- | --- |
 | `gaudio` | 核心 player、source、analysis、events、errors、engine contract、共享自适应事件类型。 |
+| `gaudio/lite` | 使用浏览器原生播放的 `LiteAudioPlayer` |
 | `gaudio/hls` | HLS adapter factory 和 HLS 配置类型。需要 `hls.js`。 |
 | `gaudio/dash` | DASH adapter factory 和 DASH 配置类型。需要 `dashjs`。 |
+
+## LiteAudioPlayer
+
+[`LiteAudioPlayer`](/zh/api/lite/classes/LiteAudioPlayer) 继承 `MediaElementAudioEngine`。构造时可以传入一个 `HTMLAudioElement`。调用 `load(urlOrSource, options?)` 加载 URL 字符串或 `AudioSource`，元数据就绪后再调用 `play()`。可通过第二个参数设置 `crossOrigin`。它使用原生引擎事件，不提供 `statechange`、播放列表、Media Session 或自适应协议路由。
 
 ## AudioPlayer
 
@@ -235,9 +240,11 @@ const analyzer = new AudioAnalyzer(audioContext, sourceNode, fftSize)
 | API | 返回 | 说明 |
 | --- | --- | --- |
 | `connect(destinationNode)` | `void` | 把 analyzer 输出连接到另一个 Web Audio node。 |
-| `getFrequencyData(options?)` | `Uint8Array` | 读取频域字节强度。`FrequencyDataOptions.binCount` 限制返回 bins。 |
-| `getWaveformData(options?)` | `Uint8Array` | 读取时域波形字节。`WaveformDataOptions.sampleCount` 限制返回 samples。 |
+| `getFrequencyData(options?)` | `Uint8Array` | 读取频域字节强度。未指定 `target` 时用 `binCount` 设置频点数。 |
+| `getWaveformData(options?)` | `Uint8Array` | 读取时域波形字节。未指定 `target` 时用 `sampleCount` 设置样本数。 |
 | `dispose()` | `void` | 断开 source 输入和 analyzer 输出目标。 |
+
+当前工作区的两个方法都支持可选的 `target`，`gaudio@0.4.0` 尚不支持。传入由 `ArrayBuffer` 支持的 `Uint8Array` 时，方法会原地写入并返回同一个数组。采样长度由 `target.length` 决定，优先于 `binCount` 或 `sampleCount`。超出可用频点或波形样本的部分会清零。不传 `target` 时，每次调用都会返回独立数组。
 
 ## Sources
 

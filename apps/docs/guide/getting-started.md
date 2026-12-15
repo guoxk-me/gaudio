@@ -4,7 +4,7 @@ GAudio is currently pre-release. The public API is typed and documented, but int
 
 ## Install
 
-The commands below target npm's `next` dist-tag. Before the first registry release is visible, clone this repository and use its `gaudio` workspace package instead.
+The commands below install the version tagged `next` on npm. Check it with `npm view gaudio dist-tags`. For features newer than that version, use the repository’s `gaudio` workspace build.
 
 Install the core package for ordinary browser audio:
 
@@ -24,6 +24,7 @@ pnpm add gaudio@next dashjs
 | Import | What it contains | Vendor dependency |
 | --- | --- | --- |
 | `gaudio` | `AudioPlayer`, `HttpAudioSource`, `AudioAnalyzer`, `EventEmitter`, core types, adaptive event types, `AdaptivePlaybackPreset` | none |
+| `gaudio/lite` | `LiteAudioPlayer` for a single browser-supported source | none |
 | `gaudio/hls` | `createHlsAdapter`, HLS adapter types, `HlsConfig` re-export | `hls.js` |
 | `gaudio/dash` | `createDashAdapter`, DASH adapter types, dash.js type re-exports | `dashjs` |
 
@@ -31,7 +32,7 @@ The root entry does not import `hls.js` or `dashjs`. Applications that only play
 
 ## Compatibility
 
-The built core and HLS entry points can be imported by Node.js 18 or newer; `dashjs@5` requires Node.js 20 or newer when evaluated in Node.js. Browser playback still requires DOM media APIs, so create players and adapters after client mount in SSR applications. Published declarations support TypeScript 5.8 or newer and are verified with TypeScript 5.8.3 plus the current project compiler.
+The built core, lite and HLS entry points can be imported by Node.js 18 or newer; `dashjs@5` requires Node.js 20 or newer when evaluated in Node.js. Browser playback still requires DOM media APIs, so create players and adapters after client mount in SSR applications. Published declarations support TypeScript 5.8 or newer and are verified with TypeScript 5.8.3 plus the current project compiler.
 
 GAudio currently supports `hls.js >=1.6.16 <1.7.0`. Version 1.7 is excluded because its published declarations do not pass the supported TypeScript consumer matrix.
 
@@ -40,6 +41,26 @@ Browser support is capability-based. CI exercises the current Playwright-bundled
 TypeScript consumers of `gaudio/dash` must use `node16`, `nodenext`, or `bundler` module resolution. Legacy `node10` resolution cannot resolve dash.js's transitive type packages.
 
 Node.js 18 and 20 are end-of-life. They remain package-compatibility floors only; use a maintained release for SSR deployments and tooling. GAudio development and releases use Node.js 24 LTS.
+
+## Lightweight playback
+
+The published `gaudio@0.4.0` package predates this entry. Use the workspace build or a release that exports `gaudio/lite`.
+
+For a single browser-supported file, create the player on the client, load a URL and start playback from a user gesture.
+
+```ts
+import { LiteAudioPlayer } from 'gaudio/lite'
+
+const player = new LiteAudioPlayer()
+await player.load('/audio/preview.mp3')
+
+const button = document.createElement('button')
+button.textContent = 'Play'
+button.onclick = () => player.play().catch(console.error)
+document.body.append(button)
+```
+
+Call `await player.dispose()` on teardown. Use the root `AudioPlayer` for playlists, Media Session or HLS and DASH adapters.
 
 ## Create a player
 

@@ -24,7 +24,7 @@ Use the core package for MP3, AAC, WAV, OGG, local files, podcast-style queues, 
 
 ## Install
 
-The commands below target npm's `next` dist-tag. Before the first registry release is visible, clone this repository and use its `gaudio` workspace package instead.
+The commands below install the version tagged `next` on npm. Check it with `npm view gaudio dist-tags`. For features newer than that version, use the repository’s `gaudio` workspace build.
 
 ```bash
 pnpm add gaudio@next
@@ -42,16 +42,37 @@ pnpm add gaudio@next dashjs
 | Import | Contents |
 | --- | --- |
 | `gaudio` | `AudioPlayer`, source helpers, analyzer, event emitter, core types, and protocol-neutral adaptive APIs |
+| `gaudio/lite` | `LiteAudioPlayer` for a single browser-supported source |
 | `gaudio/hls` | `createHlsAdapter`, HLS adapter types, and `HlsConfig` |
 | `gaudio/dash` | `createDashAdapter`, `DashSettingsChanges`, DASH adapter types, and dash.js type re-exports |
 
 The root entry does not import `hls.js` or `dashjs`.
 
+## Lightweight playback
+
+The published `gaudio@0.4.0` package predates this entry. Use the workspace build or a release that exports `gaudio/lite`.
+
+For a single browser-supported file, create the player on the client, load a URL and start playback from a user gesture.
+
+```ts
+import { LiteAudioPlayer } from 'gaudio/lite'
+
+const player = new LiteAudioPlayer()
+await player.load('/audio/preview.mp3')
+
+const button = document.createElement('button')
+button.textContent = 'Play'
+button.onclick = () => player.play().catch(console.error)
+document.body.append(button)
+```
+
+Call `await player.dispose()` on teardown. Use the root `AudioPlayer` for playlists, Media Session or HLS and DASH adapters.
+
 ## Compatibility
 
 | Surface | Supported environment |
 | --- | --- |
-| `gaudio` core runtime and package imports | Node.js 18 or newer; playback APIs require browser media globals |
+| `gaudio` and `gaudio/lite` imports | Node.js 18 or newer; playback APIs require browser media globals |
 | `gaudio/hls` | Browser-native HLS or Media Source Extensions with optional `hls.js >=1.6.16 <1.7.0`; SSR import and capability checks are safe |
 | `gaudio/dash` | Media Source Extensions with optional `dashjs ^5.2.0`; dash.js tooling itself declares Node.js 20 or newer |
 | Type declarations | TypeScript 5.8 or newer; verified with TypeScript 5.8.3 and the current project compiler |

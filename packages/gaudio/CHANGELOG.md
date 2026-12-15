@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+- Added `gaudio/lite` for native URL playback and optional reusable `target` buffers for frequency and waveform analysis.
+- Reduced event dispatch allocations and released player references after disposal.
+- Removed runtime source maps from the npm package while keeping declaration maps.
+
 ## 0.4.0 - 2026-12-15
 
 - Initial public preview of GAudio, available through the `next` dist-tag.

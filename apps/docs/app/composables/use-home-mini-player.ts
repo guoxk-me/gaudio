@@ -68,6 +68,8 @@ export function useHomeMiniPlayer(): HomeMiniPlayerController {
     ? Math.min(1, bufferedEnd.value / duration.value)
     : 0)
   const silentSpectrum = new Uint8Array(64)
+  // AI modified: reuse one spectrum per player and keep the silent fallback untouched.
+  const spectrumOptions = { target: new Uint8Array(silentSpectrum.length) }
   let player: AudioPlayer | undefined
   let playerDisposal = Promise.resolve()
   let requestId = 0
@@ -334,7 +336,7 @@ export function useHomeMiniPlayer(): HomeMiniPlayerController {
   }
 
   function readSpectrum(): Uint8Array {
-    return player?.getAnalyzer()?.getFrequencyData({ binCount: 64 }) ?? silentSpectrum
+    return player?.getAnalyzer()?.getFrequencyData(spectrumOptions) ?? silentSpectrum
   }
 
   onUnmounted(() => {

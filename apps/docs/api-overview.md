@@ -11,6 +11,7 @@ For narrative guidance and longer examples, start with the hand-written [API gui
 | API | When to open it |
 | --- | --- |
 | [`AudioPlayer`](/api/core/classes/AudioPlayer) | Main class for loading sources, controlling playback, observing events, handling playlists, and switching adaptive quality. |
+| [`LiteAudioPlayer`](/api/lite/classes/LiteAudioPlayer) | Single-source native playback through `gaudio/lite`. |
 | [`AudioPlayerOptions`](/api/core/interfaces/AudioPlayerOptions) | Constructor options for sources, adapters, analyzer setup, Media Session integration, and playback defaults. |
 | [`AudioPlayerEvents`](/api/core/interfaces/AudioPlayerEvents) | Event names and payloads emitted by `AudioPlayer.on()` and `AudioPlayer.once()`. |
 | [`PlaybackState`](/api/core/type-aliases/PlaybackState) | Public lifecycle states for UI rendering and integration logic. |

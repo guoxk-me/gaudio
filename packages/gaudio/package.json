@@ -1,7 +1,7 @@
 {
   "name": "gaudio",
   "type": "module",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "A browser-first TypeScript audio streaming library.",
   "author": "guoxk-me",
   "license": "MIT",
@@ -35,6 +35,16 @@
         "default": "./dist/index.cjs"
       }
     },
+    "./lite": {
+      "import": {
+        "types": "./dist/lite.d.ts",
+        "default": "./dist/lite.js"
+      },
+      "require": {
+        "types": "./dist/lite.d.cts",
+        "default": "./dist/lite.cjs"
+      }
+    },
     "./hls": {
       "import": {
         "types": "./dist/hls.d.ts",
@@ -61,6 +71,9 @@
   "types": "./dist/index.d.ts",
   "typesVersions": {
     "*": {
+      "lite": [
+        "./dist/lite.d.ts"
+      ],
       "hls": [
         "./dist/hls.d.ts"
       ],

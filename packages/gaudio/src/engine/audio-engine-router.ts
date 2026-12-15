@@ -948,6 +948,8 @@ export class AudioEngineRouter implements AudioEngine {
         adapterOwners.delete(adapter)
       }
     }
+    // AI modified: a disposed player can outlive the adapters after all retryable cleanup finishes.
+    this.adapters.clear()
   }
 
   private requireActiveEngine(): AudioEngine {

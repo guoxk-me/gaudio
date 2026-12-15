@@ -22,7 +22,7 @@ const code = computed(() => {
   const extra = props.recipe === 'playlist'
     ? '\n// Bind this to your Next button.\nconst next = () => player.next({ autoplay: true })'
     : props.recipe === 'analyzer'
-      ? '\n// Read these samples in your animation loop.\nconst readSpectrum = () => player.getAnalyzer()\n  ?.getFrequencyData({ binCount: 64 })'
+      ? '\n// 0.4.0 reads binCount. Newer builds can reuse target.\nconst spectrumOptions = { binCount: 64, target: new Uint8Array(64) }\nconst readSpectrum = () => player.getAnalyzer()\n  ?.getFrequencyData(spectrumOptions)'
       : props.recipe === 'media-session' ? '\n// OS media controls now share this lifecycle.' : ''
   return `import { AudioPlayer } from 'gaudio'\n${setup}\n\n// Call from a user interaction.\nconst play = async () => {\n  await player.play()\n}${extra}\n\n// Call when your view is removed.\nconst cleanup = () => player.dispose()`
 })

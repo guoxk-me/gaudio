@@ -14,7 +14,7 @@ const licenseUrl = useDocumentationAsset('THIRD_PARTY_LICENSES.txt')
           <strong>GAudio</strong>
         </NuxtLink>
         <p>{{ isChinese ? '浏览器优先的 TypeScript 音频播放库，HLS 与 DASH 保持可选。' : 'Browser-first TypeScript audio playback with optional HLS and DASH adapters.' }}</p>
-        <code>next · pre-release · v{{ runtimeConfig.public.docsVersion }}</code>
+        <code>docs · v{{ runtimeConfig.public.docsVersion }}</code>
       </section>
       <section>
         <strong>{{ isChinese ? '学习' : 'Learn' }}</strong>

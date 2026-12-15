@@ -138,6 +138,9 @@ jobs:
           set -euo pipefail
           mkdir -p artifacts
           pnpm --filter gaudio pack --pack-destination "$GITHUB_WORKSPACE/artifacts"
+      # AI modified: apply the same budgets to the exact tarball selected for publication.
+      - name: Check package size and playback performance
+        run: node apps/docs/scripts/benchmark-package.ts artifacts/gaudio-*.tgz
       # AI modified: exercise installed peers and both TypeScript module conditions at the supported compiler floor and current version.
       - name: Verify complete package consumption
         run: | # zizmor: ignore[adhoc-packages] A clean external consumer must install the packed artifact outside the workspace lockfile.

@@ -17,6 +17,8 @@
   },
   "include": [
     "src",
+    // AI modified: Playwright transpiles tests without checking their public API calls.
+    "e2e",
     "*.config.ts",
     "eslint.config.mjs"
   ]

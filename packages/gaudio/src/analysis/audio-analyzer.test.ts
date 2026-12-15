@@ -26,13 +26,14 @@ class FakeAnalyserNode {
   }
 
   getByteFrequencyData(frequencyData: Uint8Array): void {
-    for (let index = 0; index < frequencyData.length; index += 1) {
+    // AI modified: native reads leave bytes beyond the available samples untouched.
+    for (let index = 0; index < Math.min(frequencyData.length, this.frequencyBinCount); index += 1) {
       frequencyData[index] = index + 10
     }
   }
 
   getByteTimeDomainData(waveformData: Uint8Array): void {
-    for (let index = 0; index < waveformData.length; index += 1) {
+    for (let index = 0; index < Math.min(waveformData.length, this.fftSize); index += 1) {
       waveformData[index] = 128 + index
     }
   }
@@ -96,6 +97,42 @@ describe('audioAnalyzer', () => {
 
     expect([...analyzer.getFrequencyData()]).toEqual([10, 11, 12, 13])
     expect([...analyzer.getWaveformData()]).toEqual([128, 129, 130, 131, 132, 133, 134, 135])
+  })
+
+  it('reuses only the supplied views and lets their lengths determine the read size', () => {
+    const analyzer = new AudioAnalyzer(
+      new FakeAudioContext(new FakeAnalyserNode()) as unknown as AudioContext,
+      new FakeAudioNode() as unknown as AudioNode,
+    )
+    const storage = new Uint8Array(9).fill(255)
+    const frequency = storage.subarray(1, 4)
+    const waveform = storage.subarray(5, 8)
+    for (let frame = 0; frame < 2; frame += 1) {
+      storage.fill(255)
+      expect(analyzer.getFrequencyData({ target: frequency, binCount: 1 })).toBe(frequency)
+      expect(analyzer.getWaveformData({ target: waveform, sampleCount: 100 })).toBe(waveform)
+      expect([...storage]).toEqual([255, 10, 11, 12, 255, 128, 129, 130, 255])
+    }
+  })
+
+  it('clears stale bytes outside the current FFT and preserves independent reads by default', () => {
+    const analyzer = new AudioAnalyzer(
+      new FakeAudioContext(new FakeAnalyserNode()) as unknown as AudioContext,
+      new FakeAudioNode() as unknown as AudioNode,
+      8,
+    )
+    const frequency = analyzer.getFrequencyData({ binCount: 6 })
+    const waveform = analyzer.getWaveformData({ sampleCount: 10 })
+    frequency.fill(255)
+    waveform.fill(255)
+    const nextFrequency = analyzer.getFrequencyData({ binCount: 6 })
+    const nextWaveform = analyzer.getWaveformData({ sampleCount: 10 })
+    expect(frequency[0]).toBe(255)
+    expect(waveform[0]).toBe(255)
+    expect(analyzer.getFrequencyData({ target: frequency })).toBe(frequency)
+    expect(analyzer.getWaveformData({ target: waveform })).toBe(waveform)
+    expect(frequency).toEqual(nextFrequency)
+    expect(waveform).toEqual(nextWaveform)
   })
 
   it('returns requested sample counts and disconnects on dispose', () => {

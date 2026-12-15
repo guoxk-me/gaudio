@@ -35,6 +35,8 @@ export function usePrototypePlayer() {
   const isMediaSessionSupported = shallowRef(false)
   const spectrum = shallowRef<number[]>(Array.from<number>({ length: 32 }).fill(0))
   const silence = new Uint8Array(64)
+  // AI modified: reuse one spectrum per player and keep the silent fallback untouched.
+  const spectrumOptions = { target: new Uint8Array(silence.length) }
   let player: AudioPlayer | undefined
   let generation = 0
   let eventSequence = 0
@@ -55,7 +57,7 @@ export function usePrototypePlayer() {
   }
 
   function readSpectrum(): Uint8Array {
-    return player?.getAnalyzer()?.getFrequencyData({ binCount: 64 }) ?? silence
+    return player?.getAnalyzer()?.getFrequencyData(spectrumOptions) ?? silence
   }
 
   function releasePlayer(): void {
