@@ -159,7 +159,7 @@ test('complete documentation pages remain accessible without horizontal overflow
     const browserDocumentStartedAt = await page.evaluate(() => performance.timeOrigin)
 
     // AI modified: prove the home landmark survives client-side Nuxt navigation without a reload.
-    await page.getByRole('link', { name: 'GAudio home', exact: true }).first().click()
+    await page.getByRole('link', { name: 'GAudio Docs home', exact: true }).click()
     await expect(page).toHaveURL(docsBaseUrlPattern)
     await expect(page.locator('main .lifecycle-home')).toBeVisible()
     expect(await page.evaluate(() => performance.timeOrigin)).toBe(browserDocumentStartedAt)
@@ -340,7 +340,8 @@ mediaPlaybackTest('real media playback supports play, pause, resume, and stop', 
   await playButton.click()
   const pauseButton = audioControls.getByRole('button', { name: 'Pause' })
   await expect(pauseButton).toBeVisible()
-  await expect.poll(async () => Number(await seekSlider.getAttribute('aria-valuenow'))).toBeGreaterThan(0)
+  // AI modified: WebKit can correct its first timeupdate back to zero before decoded playback settles.
+  await expect.poll(async () => Number(await seekSlider.getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(10)
 
   await pauseButton.click()
   await expect(playButton).toBeVisible()
@@ -709,6 +710,8 @@ for (const adaptiveSource of adaptiveSources) {
       await seekSlider.focus()
       await seekSlider.press('Home')
       for (let progress = 0; progress < adaptiveSeekProgress; progress += 1) {
+        // AI modified: each committed seek disables the slider until the media engine finishes.
+        await expect(seekSlider).toBeEnabled()
         await seekSlider.press('ArrowRight')
       }
       await expect(seekSlider).toBeEnabled()
@@ -815,7 +818,7 @@ test('cleanup failures do not abort client-side navigation', async ({ page }, te
   await page.evaluate(() => {
     Reflect.set(window, 'shouldThrowGaudioCleanupError', true)
   })
-  await page.getByRole('link', { name: 'GAudio home', exact: true }).first().click()
+  await page.getByRole('link', { name: 'GAudio Studio home', exact: true }).click()
   await expect(page.locator('.sonic-player')).toBeVisible()
 
   // AI modified: switching examples unmounts a separate player while the page stays open.

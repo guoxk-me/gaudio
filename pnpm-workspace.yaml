@@ -3,9 +3,9 @@ packages:
   - packages/*
 overrides:
   # AI modified: keep the Nuxt application and library workspaces on one Vue runtime.
-  vue: 3.5.46
+  vue: 3.5.47
   # AI modified: constrain only vulnerable modern brace-expansion versions without changing legacy consumers.
-  "brace-expansion@>=3.0.0 <5.0.11": 5.0.11
+  "brace-expansion@>=3.0.0 <5.0.12": 5.0.12
   # AI modified: keep PostCSS tooling off nanoid releases affected by zero-size custom generator hangs.
   "nanoid@<3.3.18": 3.3.18
   # AI modified: close the markdown linkifier denial-of-service advisory in the generated docs toolchain.
@@ -26,9 +26,14 @@ overrides:
   "markdown-it@>=14 <14.3.3": 14.3.3
   "launch-editor@>=2 <2.14.2": 2.14.2
   "svgo@>=4 <4.1.0": 4.1.0
-  "node-forge@>=1 <1.4.1": 1.4.1
+  "node-forge@>=1 <1.4.4": 1.4.5
   # AI modified: keep Windows command handling on the patched 7.x release required by CI audit.
   "cross-spawn@>=7 <7.1.1": 7.1.1
+  # AI modified: keep nested documentation and lint dependencies on patched releases.
+  "minimatch@>=7 <11.0.8": 11.0.13
+  "katex@>=0.11 <0.18.2": 0.18.10
+  "fast-xml-parser@>=5 <5.12.1": 5.12.1
+  "postcss-selector-parser@>=7 <7.1.6": 7.2.1
 allowBuilds:
   # AI modified: Nuxt Content needs the native SQLite adapter during generation and client index creation.
   better-sqlite3: true
@@ -36,3 +41,6 @@ allowBuilds:
   esbuild: true
   # AI modified: vue-demi needs its postinstall bridge for Vue 3 consumers.
   vue-demi: true
+patchedDependencies:
+  # AI modified: TypeDoc 0.28.20 still calls the removed minimatch 10 matchOne method.
+  typedoc@0.28.20: patches/typedoc@0.28.20.patch

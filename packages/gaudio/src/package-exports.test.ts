@@ -49,7 +49,7 @@ describe('package exports', () => {
     expect(packageJson.exports).toHaveProperty('./dash')
     // AI modified: hls.js 1.7 publishes types that are not compatible with the supported consumer matrix.
     expect(packageJson.peerDependencies['hls.js']).toBe('>=1.6.16 <1.7.0')
-    expect(packageJson.devDependencies['hls.js']).toBe('~1.6.16')
+    expect(packageJson.devDependencies['hls.js']).toBe('~1.6.19')
     expect(packageJson.peerDependencies.dashjs).toMatch(/^\^5\./)
     expect(packageJson.peerDependenciesMeta['hls.js']?.optional).toBe(true)
     expect(packageJson.peerDependenciesMeta.dashjs?.optional).toBe(true)

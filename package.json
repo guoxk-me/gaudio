@@ -20,12 +20,12 @@
     "typecheck": "turbo run typecheck"
   },
   "devDependencies": {
-    "@antfu/eslint-config": "^9.2.0",
-    "@axe-core/playwright": "^4.12.1",
-    "@playwright/test": "^1.62.0",
-    "@types/node": "^24.13.3",
-    "@vitest/coverage-v8": "4.1.10",
-    "eslint": "^10.8.0",
-    "turbo": "^2.10.7"
+    "@antfu/eslint-config": "^9.5.1",
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^24.19.5",
+    "@vitest/coverage-v8": "4.1.12",
+    "eslint": "^10.17.0",
+    "turbo": "^2.11.14"
   }
 }
