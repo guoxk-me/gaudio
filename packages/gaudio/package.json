@@ -107,12 +107,12 @@
   },
   "devDependencies": {
     "@arethetypeswrong/core": "^0.18.5",
-    "@types/node": "^24.13.3",
-    "dashjs": "^5.2.0",
-    "hls.js": "~1.6.16",
-    "publint": "^0.3.22",
-    "tsdown": "^0.22.14",
+    "@types/node": "^24.19.5",
+    "dashjs": "^5.3.0",
+    "hls.js": "~1.6.19",
+    "publint": "^0.3.25",
+    "tsdown": "^0.23.10",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.12"
   }
 }
