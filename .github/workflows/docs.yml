@@ -1,10 +1,7 @@
 name: Deploy documentation
 
 on:
-  pull_request:
-  push:
-    branches:
-      - main
+  # AI modified: the migration notice must not redeploy the legacy documentation site.
   workflow_dispatch:
 
 permissions:

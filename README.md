@@ -1,3 +1,8 @@
+> [!IMPORTANT]
+> **GAudio 已迁移到 [guoxk-me/gmedia](https://github.com/guoxk-me/gmedia/tree/main/packages/gaudio)。** 本仓库仅保留历史记录。新代码使用 `@guoxk/gaudio`，旧版 `gaudio` 的安装方式不变。请在 [GMedia](https://github.com/guoxk-me/gmedia/issues) 提交问题。
+>
+> Development has moved to [GMedia](https://github.com/guoxk-me/gmedia/tree/main/packages/gaudio). For the scoped package and migration instructions, see the [new guide](https://github.com/guoxk-me/gmedia/blob/main/GAUDIO.md).
+
 # GAudio
 
 A browser-first TypeScript audio streaming library with optional HLS and DASH adapters.
