@@ -1,7 +1,7 @@
 {
   "name": "gaudio",
   "type": "module",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "A browser-first TypeScript audio streaming library.",
   "author": "guoxk-me",
   "license": "MIT",

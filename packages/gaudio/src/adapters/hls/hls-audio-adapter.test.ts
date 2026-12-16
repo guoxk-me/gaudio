@@ -14,6 +14,7 @@ import { createHlsAdapter } from './index'
 type HlsListener = (event: Events, payload: unknown) => void
 
 class FakeHls {
+  url: string | null = null
   readonly listeners = new Map<Events, HlsListener[]>()
   readonly loadedSources: string[] = []
   levels: Array<{ id: number, bitrate: number, codecSet: string }> = []
@@ -37,6 +38,8 @@ class FakeHls {
   }
 
   loadSource(url: string): void {
+    // AI modified: hls.js exposes the URL resolved against the location at load time.
+    this.url = globalThis.location ? new URL(url, globalThis.location.href).href : url
     this.loadedSources.push(url)
     if (this.sourceLoadError) {
       this.emit(Events.ERROR, this.sourceLoadError)
@@ -932,6 +935,20 @@ describe('hlsAudioAdapter', () => {
     expect(adaptiveChanges).toEqual([])
     expect(engine.getActiveAdaptivePlayback?.()).toBeUndefined()
     expect(harness.adapter.hlsInstance).toBeUndefined()
+  })
+
+  it('keeps the original relative HLS manifest on reload after navigation', async () => {
+    vi.stubGlobal('location', { href: 'https://example.com/docs/' })
+    const harness = adapterHarness({ strategy: 'hls-only' })
+    const engine = await loadEngine(harness, 'stream.m3u8')
+    vi.stubGlobal('location', { href: 'https://example.com/library/' })
+    const reload = harness.adapter.updateConfig({ backBufferLength: 15 }, { apply: 'reload' })
+    await vi.waitFor(() => expect(harness.hlsInstances).toHaveLength(2))
+    harness.hlsInstances[1].emit(Events.MANIFEST_PARSED, { levels: [] })
+    harness.audioElements[0].dispatchEvent(new Event('loadedmetadata'))
+    await reload
+    expect(harness.hlsInstances[1].url).toBe('https://example.com/docs/stream.m3u8')
+    await engine.dispose()
   })
 
   it('stores next-load config and explicitly reloads active hls.js playback', async () => {

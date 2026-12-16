@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1 - 2026-12-16
+
+- Fixed native relative URL loads hanging after a route change in both `AudioPlayer` and `LiteAudioPlayer`.
+- Preserved the original DASH manifest during metadata loading and the original HLS manifest during configuration reloads after navigation.
+
 ## 0.5.0 - 2026-12-15
 
 - Added `gaudio/lite` for native URL playback and optional reusable `target` buffers for frequency and waveform analysis.

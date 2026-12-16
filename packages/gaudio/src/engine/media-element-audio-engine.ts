@@ -221,7 +221,7 @@ export class MediaElementAudioEngine implements AudioEngine {
       let metadataReady: Promise<void>
       try {
         activeSourceSession.attachedUrl = streamHandle.url
-        metadataReady = this.#waitForSourceMetadata(activeSourceSession, streamHandle.url)
+        metadataReady = this.#waitForSourceMetadata(activeSourceSession)
       }
       catch (error) {
         if (this.#activeSourceSession === activeSourceSession) {
@@ -701,7 +701,12 @@ export class MediaElementAudioEngine implements AudioEngine {
    * @param url URL to assign to the media element.
    */
   protected attachSourceUrl(url: string): void {
+    const session = this.#activeSourceSession
     this.audioElement.src = url
+    // AI modified: snapshot the browser-resolved URL before SPA navigation can change the document base.
+    if (session && session === this.#activeSourceSession) {
+      session.attachedUrl = this.audioElement.src
+    }
     this.audioElement.load()
   }
 
@@ -763,7 +768,7 @@ export class MediaElementAudioEngine implements AudioEngine {
       return false
     }
     const currentUrl = this.audioElement.currentSrc || this.audioElement.src
-    if (!currentUrl) {
+    if (!currentUrl || currentUrl === expectedUrl) {
       return true
     }
     const baseUrl = globalThis.document?.baseURI ?? globalThis.location?.href
@@ -950,10 +955,7 @@ export class MediaElementAudioEngine implements AudioEngine {
     })
   }
 
-  #waitForSourceMetadata(
-    activeSourceSession: ActiveSourceSession,
-    expectedUrl: string,
-  ): Promise<void> {
+  #waitForSourceMetadata(activeSourceSession: ActiveSourceSession): Promise<void> {
     let resolveMetadata: () => void = () => {}
     let rejectMetadata: (error: GAudioError) => void = () => {}
     const metadataReady = new Promise<void>((resolve, reject) => {
@@ -968,11 +970,7 @@ export class MediaElementAudioEngine implements AudioEngine {
     const handleReady = (event: Event): void => {
       if (
         this.#activeSourceSession !== activeSourceSession
-        || !this.isSourceMetadataCurrent(
-          event,
-          expectedUrl,
-          activeSourceSession.metadataEventStartTime,
-        )
+        || !this.#isCurrentMediaLifecycleEvent(event)
       ) {
         return
       }

@@ -139,6 +139,92 @@ test.afterAll(async () => {
   })))
 })
 
+for (const entry of ['core', 'lite'] as const) {
+  test(`${entry} completes a relative load across SPA navigation`, async ({ page }) => {
+    await page.route('**/album/track.wav', route => route.fulfill({ body: audioFixture, contentType: 'audio/wav' }))
+    await page.goto(`${browserOrigin}/album/home`)
+    const durations = await page.evaluate(async ({ entry, coreUrl, liteUrl }) => {
+      const { AudioPlayer }: typeof import('../src/index') = await import(coreUrl)
+      const { LiteAudioPlayer }: typeof import('../src/lite') = await import(liteUrl)
+      const source = 'track.wav'
+      const player = entry === 'core' ? new AudioPlayer({ source }) : new LiteAudioPlayer()
+      const durations: number[] = []
+      // AI modified: change the document base after the request starts but before metadata arrives.
+      const navigate = () => history.pushState({}, '', '/library/home')
+      const recordDuration = ({ duration }: { duration: number }) => durations.push(duration)
+      try {
+        if (player instanceof AudioPlayer) {
+          player.on('loadstart', navigate)
+          player.on('loadedmetadata', recordDuration)
+          await player.load()
+        }
+        else {
+          player.on('loadstart', navigate)
+          player.on('loadedmetadata', recordDuration)
+          await player.load(source)
+        }
+        return durations
+      }
+      finally {
+        await player.dispose()
+      }
+    }, { entry, coreUrl: '/dist/index.js', liteUrl: '/dist/lite.js' })
+    expect(page.url()).toBe(`${browserOrigin}/library/home`)
+    expect(durations).toEqual([sampleCount / sampleRate])
+  })
+}
+
+test('rapid playlist changes cancel pending loads and play only the last selection', async ({ page }) => {
+  await page.route('**/switch/*.wav', route => route.fulfill({ body: audioFixture, contentType: 'audio/wav' }))
+  await page.goto(`${browserOrigin}/lite`)
+  const playback = await page.evaluateHandle(async (entry) => {
+    const { AudioPlayer, GAudioError }: typeof import('../src/index') = await import(entry)
+    const player = new AudioPlayer()
+    const errors: string[] = []
+    const loaded: number[] = []
+    player.on('error', error => errors.push(error.code))
+    player.on('loadedmetadata', () => loaded.push(player.getPlaylistIndex()))
+    player.setPlaylist(Array.from({ length: 21 }, (_, index) => ({ source: `/switch/${index}.wav` })))
+    const interruptions: Promise<string>[] = []
+    for (let index = 0; index < 20; index++) {
+      // AI modified: interrupt actual browser loads instead of cancelling before the engine starts.
+      const started = new Promise<void>(resolve => player.once('loadstart', resolve))
+      interruptions.push(player.selectPlaylistTrack(index).then(
+        () => 'completed',
+        (error: unknown) => error instanceof GAudioError ? error.code : String(error),
+      ))
+      await started
+    }
+    await player.selectPlaylistTrack(20)
+    const button = document.querySelector('button')
+    if (!button)
+      throw new Error('Missing playback control')
+    button.onclick = () => player.play()
+    return { player, errors, loaded, interruptions: await Promise.all(interruptions) }
+  }, '/dist/index.js')
+  try {
+    await page.getByRole('button').click()
+    await page.waitForFunction(({ player }) => player.getCurrentTime() > 0.05, playback)
+    expect(await playback.evaluate(({ player, errors, loaded, interruptions }) => ({
+      source: player.getSource()?.url,
+      state: player.getState(),
+      errors,
+      loaded,
+      interruptions,
+    }))).toEqual({
+      source: '/switch/20.wav',
+      state: 'playing',
+      errors: [],
+      loaded: [20],
+      interruptions: Array.from({ length: 20 }).fill('LOAD_ABORTED'),
+    })
+  }
+  finally {
+    await playback.evaluate(({ player }) => player.dispose())
+    await playback.dispose()
+  }
+})
+
 test('Web Audio reuses the two supplied sampling buffers across frames', async ({ page }) => {
   await page.goto(browserOrigin)
   const sampling = await page.evaluate(async (entry) => {
