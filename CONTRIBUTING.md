@@ -23,12 +23,13 @@ pnpm run lint
 pnpm run test
 pnpm run coverage
 pnpm run build
+pnpm run test:browser:core
 DOCS_E2E_USE_EXISTING_BUILD=true pnpm run e2e
 pnpm run benchmark
 pnpm --filter gaudio run pack:dry-run
 ```
 
-The E2E command above previews the documentation artifact produced by the immediately preceding build. If another process owns the default preview port `4173`, choose an unused loopback port, for example `DOCS_E2E_USE_EXISTING_BUILD=true DOCS_PREVIEW_PORT=4174 pnpm run e2e`. Local runs do not retry failed browser tests. Failure traces and the HTML report are written below `output/playwright/`; CI retries once and uploads the same diagnostics.
+The core browser suite exercises the library directly in Chromium, Firefox and WebKit. The E2E command previews the documentation artifact produced by `pnpm run build`. If another process owns the default preview port `4173`, choose an unused loopback port, for example `DOCS_E2E_USE_EXISTING_BUILD=true DOCS_PREVIEW_PORT=4174 pnpm run e2e`. Local runs do not retry failed browser tests. Failure traces and the HTML report are written below `output/playwright/`. CI retries once and uploads the same diagnostics.
 
 Keep changes focused, add regression tests for behavior changes, and update English and Chinese documentation together when a public contract changes. Do not commit generated `dist`, `apps/docs/api`, coverage, or test-result directories. The checked-in `apps/docs/zh/api` files are source route loaders for the Chinese API mirror, not generated output.
 
@@ -53,6 +54,17 @@ The same benchmark also runs three checks against the packed consumers.
 Run `GAUDIO_SOAK_SECONDS=300 pnpm run benchmark` for a five-minute Chromium run. Set the duration to an integer from 20 to 86400 seconds for longer or shorter checks. This optional step loops the eight-second MP3 in real time with the core analyzer and reuses both sample buffers. It fails on playback errors, an unchanged playback position for five seconds, too few loops or samples, or a failure to reuse either buffer. The longest interval between timer callbacks is reported separately to help distinguish delayed sampling from stalled playback.
 
 The report records the JS heap, DOM nodes and event listeners after garbage collection at startup, at the end of playback, after disposal and after 20 additional player lifecycles on the same page. Use these measurements to investigate growth across runs. They exclude native decoder memory and vary by browser version.
+
+The core browser suite also changes the route during relative URL loads and interrupts 20 consecutive playlist loads. It checks that only the final selection reaches playback.
+
+### Physical device checks
+
+Use the same build on iOS Safari and Android Chrome. Record the device, OS, browser, commit and audio output with each result. Mark unavailable devices as untested.
+
+1. Start playback from a tap. Pause, seek and resume. Confirm audible output and an advancing position.
+2. Switch tracks rapidly while loading. Check that only the final selection is audible and the controls match it.
+3. Lock and unlock the device, then background and reopen the browser. Compare the controls with actual playback and check that a tap resumes interrupted audio.
+4. Disconnect headphones during playback. Check for duplicate playback, stale controls and errors when resuming on the new output.
 
 ## Pull requests
 

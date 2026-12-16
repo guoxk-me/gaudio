@@ -748,16 +748,17 @@ describe('dashAudioAdapter', () => {
     engine.dispose()
   })
 
-  it('accepts metadata for a browser-resolved relative DASH URL', async () => {
+  it('accepts metadata for the original relative DASH URL after navigation', async () => {
     vi.stubGlobal('location', { href: 'https://example.com/docs/' })
     const harness = dashHarness()
     const engine = await harness.adapter.createEngine()
 
-    const loading = engine.load(new HttpAudioSource('/stream.mpd'))
+    const loading = engine.load(new HttpAudioSource('stream.mpd'))
     await vi.waitFor(() => {
       expect(harness.dashPlayers).toHaveLength(1)
     })
-    expect(harness.dashPlayers[0].initializeCalls[0]?.url).toBe('https://example.com/stream.mpd')
+    expect(harness.dashPlayers[0].initializeCalls[0]?.url).toBe('https://example.com/docs/stream.mpd')
+    vi.stubGlobal('location', { href: 'https://example.com/library/' })
     harness.audioElements[0].dispatchEvent(new Event('loadedmetadata'))
 
     await expect(loading).resolves.toBeUndefined()

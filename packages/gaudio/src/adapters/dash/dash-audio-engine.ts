@@ -68,7 +68,7 @@ export class DashAudioEngine extends MediaElementAudioEngine {
   private settings: MediaPlayerSettingClass
   private dashPlayer?: MediaPlayerClass
   private pendingDashCleanup?: MediaPlayerClass
-  private activeUrl?: string
+  private activeSource?: { url: string, playbackUrl: string }
   private adaptiveVariants: AdaptiveVariant[] = []
   private readonly publicVariantIdsByVendorVariantId = new Map<string, string>()
   private readonly vendorVariantIdsByPublicVariantId = new Map<string, string>()
@@ -100,7 +100,7 @@ export class DashAudioEngine extends MediaElementAudioEngine {
   }
 
   getActiveAdaptivePlayback(): AdaptivePlaybackInfo | undefined {
-    return this.activeUrl
+    return this.activeSource
       ? { protocol: 'dash', implementation: 'dash.js' }
       : undefined
   }
@@ -248,7 +248,8 @@ export class DashAudioEngine extends MediaElementAudioEngine {
     const playbackUrl = globalThis.location === undefined
       ? url
       : new URL(url, globalThis.location.href).href
-    this.activeUrl = playbackUrl
+    // AI modified: match metadata against the session input even after the page URL changes.
+    this.activeSource = { url, playbackUrl }
     this.adaptiveVariants = []
     this.publicVariantIdsByVendorVariantId.clear()
     this.vendorVariantIdsByPublicVariantId.clear()
@@ -302,7 +303,7 @@ export class DashAudioEngine extends MediaElementAudioEngine {
     dashPlayer.updateSettings(this.settings)
     dashPlayer.initialize(this.audioElement, playbackUrl, false)
     // AI modified: a synchronous fatal vendor error can detach this player before initialize returns.
-    if (this.dashPlayer === dashPlayer && this.activeUrl === playbackUrl) {
+    if (this.dashPlayer === dashPlayer && this.activeSource?.playbackUrl === playbackUrl) {
       this.events.emit('adaptivechange', {
         protocol: 'dash',
         implementation: 'dash.js',
@@ -311,7 +312,7 @@ export class DashAudioEngine extends MediaElementAudioEngine {
   }
 
   protected override detachSourceUrl(): void {
-    this.activeUrl = undefined
+    this.activeSource = undefined
     this.adaptiveVariants = []
     this.publicVariantIdsByVendorVariantId.clear()
     this.vendorVariantIdsByPublicVariantId.clear()
@@ -347,14 +348,11 @@ export class DashAudioEngine extends MediaElementAudioEngine {
     expectedUrl: string,
     eventStartTime: number | undefined,
   ): boolean {
-    const expectedPlaybackUrl = globalThis.location === undefined
-      ? expectedUrl
-      : new URL(expectedUrl, globalThis.location.href).href
     // AI modified: dash.js uses an internal URL, so ownership requires its current instance and ready replacement media.
     return this.isMediaEventCurrent(event, eventStartTime)
       && this.hasMediaMetadata()
       && this.dashPlayer !== undefined
-      && this.activeUrl === expectedPlaybackUrl
+      && this.activeSource?.url === expectedUrl
   }
 
   private resetDashInstance(shouldRetryPendingCleanup = true): void {
@@ -476,7 +474,7 @@ export class DashAudioEngine extends MediaElementAudioEngine {
     this.events.emit('manifestloaded', {
       protocol: 'dash',
       implementation: 'dash.js',
-      url: this.activeUrl ?? '',
+      url: this.activeSource?.playbackUrl ?? '',
       // AI modified: event consumers receive a snapshot isolated from the engine's selection metadata.
       variants: this.getAdaptiveVariants(),
     })

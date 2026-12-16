@@ -696,9 +696,6 @@ describe('documentation application', () => {
     expect(homeBoundaries).toContain('GAudio is a playback library')
     expect(miniPlayerState).toContain('analyzer: {')
     expect(miniPlayerState).toContain('fftSize: 2048')
-    // AI modified: repeated frame reads must reuse the dedicated buffer, never the silence fallback.
-    expect(miniPlayerState).toContain('const spectrumOptions = { target: new Uint8Array(silentSpectrum.length) }')
-    expect(miniPlayerState).toContain('getFrequencyData(spectrumOptions) ?? silentSpectrum')
     expect(homeHero).toContain('class="sonic-hero"')
     expect(mainStyles).toContain('--home-wireframe-max: 1200px')
     expect(mainStyles).toContain('.home-showcase-player__waveform')

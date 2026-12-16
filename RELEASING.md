@@ -66,6 +66,7 @@ Make the migration as a reviewed workflow change. Remove the explicit `NPM_TOKEN
    pnpm run coverage
    pnpm run build
    pnpm exec playwright install chromium firefox webkit
+   pnpm run test:browser:core
    pnpm run e2e
    pnpm run benchmark
    pnpm --filter gaudio run pack:dry-run

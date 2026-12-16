@@ -69,6 +69,7 @@ export class HlsAudioEngine extends MediaElementAudioEngine {
   private hls?: Hls
   private pendingHlsCleanup?: Hls
   private activeUrl?: string
+  private reloadUrl?: string
   private previousVariantId?: string
   private adaptiveVariants: AdaptiveVariant[] = []
   private variantIdsByLevelIndex: string[] = []
@@ -199,7 +200,7 @@ export class HlsAudioEngine extends MediaElementAudioEngine {
       this.adaptiveQualitySelection = 'auto'
       this.pendingManualLevelIndex = undefined
       this.destroyHlsInstance()
-      this.createHlsInstance(this.activeUrl)
+      this.createHlsInstance(this.reloadUrl ?? this.activeUrl)
       if (
         shouldPublishPause
         && reloadGeneration === this.reloadGeneration
@@ -445,6 +446,7 @@ export class HlsAudioEngine extends MediaElementAudioEngine {
     this.reloadGeneration += 1
     this.rejectMetadataWait?.(new GAudioError('LOAD_ABORTED', 'HLS reload was interrupted by source removal'))
     this.activeUrl = undefined
+    this.reloadUrl = undefined
     this.previousVariantId = undefined
     this.adaptiveVariants = []
     this.variantIdsByLevelIndex = []
@@ -525,6 +527,10 @@ export class HlsAudioEngine extends MediaElementAudioEngine {
     })
     hls.attachMedia(this.audioElement)
     hls.loadSource(url)
+    // AI modified: keep the manifest resolved by hls.js across route changes and reload retries.
+    if (this.hls === hls) {
+      this.reloadUrl = hls.url ?? url
+    }
   }
 
   private destroyHlsInstance(shouldRetryPendingCleanup = true): void {
